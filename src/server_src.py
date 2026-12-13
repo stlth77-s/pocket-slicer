@@ -12,6 +12,8 @@ import argparse, base64, hashlib, http.client, ipaddress, json, os, re, socket, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE_B64 = "__PAGE__"
+BUILD = "__BUILD__"
+UPDATE_URL = "https://raw.githubusercontent.com/stlth77-s/pocket-slicer/main/pocket_slicer.py"
 CHUNK = 1024 * 1024
 IDLE_CODES = {0, 8, 9, 19, 20, 21, 22}          # PrintInfo.Status values with no job holding the printer
 STATUS_NAMES = {0: "idle", 1: "homing", 5: "pausing", 6: "paused", 7: "stopping", 8: "stopped", 9: "finished",
@@ -395,6 +397,33 @@ def mr_print(ip, name, data, start):
     return {"ok": True, "message": f"Sent {name} and asked the Neptune to start" + ("." if started else ". It has not confirmed yet, so check its screen.")}
 
 
+
+# ---------------------------------------------------------------- self-update
+def updater(url, minutes):
+    """Every few minutes, fetch the newest pocket_slicer.py; if it differs, swap it in and restart in place."""
+    import urllib.request
+    me = os.path.abspath(sys.argv[0])
+    while True:
+        time.sleep(minutes * 60)
+        held = False
+        try:
+            with urllib.request.urlopen(url + "?t=" + str(int(time.time())), timeout=30) as r:
+                new = r.read()
+            if new == open(me, "rb").read():
+                continue
+            compile(new, "pocket_slicer.py", "exec")          # never swap in a broken file
+            print_lock.acquire()                               # wait until no job is being sent
+            held = True
+            with open(me + ".new", "wb") as f:
+                f.write(new)
+            os.replace(me + ".new", me)
+            log("New version downloaded from GitHub. Restarting.")
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+        except Exception as e:                                 # offline, GitHub down, bad file: keep running
+            if held:
+                print_lock.release()
+            log(f"update check skipped: {e}")
+
 # ---------------------------------------------------------------- web server
 class Handler(BaseHTTPRequestHandler):
     server_version = "PocketSlicer/1"
@@ -424,6 +453,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+        elif self.path == "/api/version":
+            self._json({"ok": True, "build": BUILD})
         elif self.path.startswith("/api/status"):
             m = re.search(r"printer=([0-9.]+)", self.path)
             kind = "moonraker" if "kind=moonraker" in self.path else "sdcp"
@@ -471,10 +502,15 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
     ap.add_argument("--printer", default=os.environ.get("PRINTER_IP", ""), help="Centauri Carbon IP, e.g. 192.168.1.50")
     ap.add_argument("--neptune4", default=os.environ.get("NEPTUNE4_IP", ""), help="Neptune 4 Max IP (optional)")
+    ap.add_argument("--update-minutes", type=float, default=float(os.environ.get("UPDATE_MINUTES", 15)),
+                    help="check GitHub for a new version this often; 0 turns it off")
+    ap.add_argument("--update-url", default=os.environ.get("UPDATE_URL", UPDATE_URL))
     a = ap.parse_args()
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), Handler)
     srv.printer, srv.n4 = a.printer, a.neptune4
-    log(f"Pocket Slicer on http://0.0.0.0:{a.port}  carbon={a.printer or '-'}  neptune4={a.neptune4 or '-'}")
+    if a.update_minutes > 0:
+        threading.Thread(target=updater, args=(a.update_url, a.update_minutes), daemon=True).start()
+    log(f"Pocket Slicer {BUILD} on http://0.0.0.0:{a.port}  carbon={a.printer or '-'}  neptune4={a.neptune4 or '-'}  updates every {a.update_minutes:g} min" if a.update_minutes > 0 else f"Pocket Slicer {BUILD} on http://0.0.0.0:{a.port}  (auto-update off)")
     srv.serve_forever()
 
 

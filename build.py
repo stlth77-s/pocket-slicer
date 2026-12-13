@@ -8,6 +8,8 @@ page = page.replace("<script>/*CLIPPER*/</script>", "<script>" + (src / "vendor/
 page = page.replace("<script>/*CORE*/</script>", "<script>" + (src / "core.js").read_text() + "</script>")
 (root / "web").mkdir(exist_ok=True)
 (root / "web/index.html").write_text(page)
-server = (src / "server_src.py").read_text().replace('"__PAGE__"', '"' + base64.b64encode(page.encode()).decode() + '"')
+import datetime
+build = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+server = (src / "server_src.py").read_text().replace('"__PAGE__"', '"' + base64.b64encode(page.encode()).decode() + '"').replace('"__BUILD__"', '"' + build + '"')
 (root / "pocket_slicer.py").write_text(server)
 print("built", len(page), "byte page,", len(server), "byte server")

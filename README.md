@@ -37,7 +37,9 @@ services:
       - /mnt/truenas/slicer/pocket-slicer:/app:ro
 ```
 
-To update: Apps > pocket-slicer > Stop, then Start. GitHub can take up to 5 minutes to serve a new push.
+Updates install themselves: every 15 minutes the server checks GitHub, and when there is a new version it swaps it in and restarts, waiting if a job is being sent. GitHub can take up to 5 minutes to serve a new push.
+For an update right away: Apps > pocket-slicer > Stop, then Start.
+The running version is shown at `http://192.168.1.27:8765/api/version` and in the app log. Add `--update-minutes 0` to the command to turn checking off.
 
 Then open `http://192.168.1.27:8765` on a phone on the same Wi-Fi.
 
