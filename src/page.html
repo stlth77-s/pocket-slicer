@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--LAN-->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Slicer</title>
+<meta name="claude:search" content="A phone-friendly 3D printing slicer that turns an STL model into G-code for Elegoo Centauri Carbon, Neptune 4 Max and Neptune 3 Pro printers. Open an STL or generate a slip-on leg spacer, choose material, layer height, walls and infill, preview the model and each layer, then save the G-code and open the printer's own web page to upload it. Bright white and emerald interface with a 3D model view and layer slider, like a pocket version of a desktop slicer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0f0d,#eaf6ef);--em:#00a86b;--emd:light-dark(#007a4e,#3fd69a);--pk:light-dark(#ffd6e0,#4a1f2c);--pki:light-dark(#5a1026,#ffd6e0);--line:light-dark(#0b0f0d22,#eaf6ef26);--card:light-dark(#f4f7f5,#0a2118)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.05;margin:0}h2{font-size:22px;margin-bottom:12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:10px;border:2px solid var(--ink);background:transparent;padding:0 16px;font-weight:600;cursor:pointer}
+button.go{background:var(--em);border-color:var(--em);color:#fff}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--em);color:#fff}header .wrap{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:18px 14px}
+header h1{font-size:clamp(32px,8vw,48px)}header p{margin:4px 0 0;font-size:15px;opacity:.92}
+.bed{font-size:13px;border:2px solid #fff;border-radius:999px;padding:4px 12px;font-weight:600}
+</style>
+<header><div class="wrap"><div><h1>Pocket Slicer</h1><p id="sub">STL in, G-code out, for your Elegoo printers</p></div><span class="bed" id="bedLbl">Bed 256 × 256 × 256 mm</span></div></header>
+
+<style>
+.stage{background:var(--card);border-bottom:1px solid var(--line)}
+.stage .wrap{display:grid;gap:10px;padding-block:12px}
+.vt{display:flex;gap:6px}.vt button{flex:1;border-width:2px}.vt button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#cv{width:100%;height:min(46vh,460px);display:block;border-radius:14px;background:var(--bg);touch-action:none}
+.lrow{display:flex;gap:10px;align-items:center}.lrow input{flex:1;accent-color:var(--em);height:44px}
+.lrow output{font-weight:600;font-variant-numeric:tabular-nums;width:9.5em;text-align:end;font-size:15px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.hint{font-size:13px;opacity:.75;margin:0}
+</style>
+<section class="stage"><div class="wrap">
+  <div class="vt" role="group" aria-label="View"><button id="vModel" aria-pressed="true">Model</button><button id="vLayers" aria-pressed="false" disabled>Layers</button></div>
+  <canvas id="cv" aria-label="Model preview"></canvas>
+  <div class="lrow" id="lrow" hidden><input id="lsl" type="range" min="0" max="0" value="0" aria-label="Layer"><output id="lout"></output></div>
+  <div class="legend" id="legend" hidden><span><i style="background:#e0457b"></i>Outer wall</span><span><i style="background:#00a86b"></i>Inner wall</span><span><i style="background:var(--ink)"></i>Solid infill</span><span><i style="background:#9aa59f"></i>Sparse infill</span><span><i style="background:#c9a227"></i>Brim</span></div>
+  <p class="hint" id="vhint">Drag to turn the model.</p>
+</div></section>
+
+<style>
+main .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px;padding-block:24px 8px;align-items:start}
+.seg{display:flex;border:2px solid var(--ink);border-radius:12px;overflow:hidden;margin-bottom:14px}.seg button{flex:1;border:0;border-radius:0}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,9em);gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.f label{font-weight:600;font-size:15px}.f small{display:block;font-weight:400;opacity:.7;font-size:13px}
+.f input,.f select{width:100%;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px}
+.f input:focus,.f select:focus{border-color:var(--em)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.drop{display:grid;place-items:center;text-align:center;border:2px dashed var(--em);border-radius:14px;padding:22px;cursor:pointer;font-weight:600}
+.drop input{display:none}
+.msg{font-size:14px;margin:10px 0 0;min-height:1.2em}.err{color:#c62845}
+</style>
+<main><div class="wrap">
+<section aria-labelledby="h-src">
+  <h2 id="h-src">Model</h2>
+  <div class="seg" role="group" aria-label="Source"><button id="sGen" aria-pressed="true">Leg spacer maker</button><button id="sStl" aria-pressed="false">Open STL</button></div>
+  <div id="pGen">
+    <div class="f"><label for="g_tube">Leg tube size<small>Square, inches. 1 1/2 or 1.5</small></label><input id="g_tube" data-k inputmode="decimal" value="1 1/2"></div>
+    <div class="f"><label for="g_lift">Gap to fill<small>Inches. 5/16 or 0.3125</small></label><input id="g_lift" data-k inputmode="decimal" value="5/16"></div>
+    <div class="f"><label for="g_clr">Fit clearance<small>mm per side</small></label><input id="g_clr" data-k type="number" step="0.05" min="0" value="0.3"></div>
+    <div class="f"><label for="g_wall">Cup wall<small>mm</small></label><input id="g_wall" data-k type="number" step="0.5" min="1" value="3"></div>
+    <div class="f"><label for="g_sleeve">Cup height above floor<small>mm, 0 for a flat pad</small></label><input id="g_sleeve" data-k type="number" step="1" min="0" value="12"></div>
+    <div class="row"><button class="go" id="gMake">Make spacer</button></div>
+  </div>
+  <div id="pStl" hidden>
+    <label class="drop" id="drop">Tap to choose an STL file<input type="file" id="file" accept=".stl,model/stl,application/sla,application/octet-stream"></label>
+  </div>
+  <p class="msg" id="mInfo"></p>
+  <div class="row" id="tools" hidden>
+    <button id="rX">Turn X 90°</button><button id="rY">Turn Y 90°</button><button id="rZ">Turn Z 90°</button><button id="sStlSave">Save STL</button>
+  </div>
+  <div class="f" id="scaleRow" hidden><label for="scale">Scale<small>%</small></label><input id="scale" type="number" min="1" max="1000" step="1" value="100"></div>
+</section>
+
+<section aria-labelledby="h-set">
+  <h2 id="h-set">Print settings</h2>
+  <div class="f"><label for="printer">Printer</label><select id="printer" data-k><option value="cc">Centauri Carbon</option><option value="n4max">Neptune 4 Max</option><option value="n3pro">Neptune 3 Pro</option></select></div>
+  <div class="f"><label for="mat">Material</label><select id="mat" data-k><option value="plap">PLA+</option><option value="pla">PLA</option><option value="petg">PETG</option></select></div>
+  <div class="f"><label for="lh">Layer height</label><select id="lh" data-k><option>0.12</option><option>0.16</option><option selected>0.20</option><option>0.24</option><option>0.28</option></select></div>
+  <div class="f"><label for="walls">Walls</label><input id="walls" data-k type="number" min="1" max="12" value="5"></div>
+  <div class="f"><label for="tb">Top and bottom layers</label><input id="tb" data-k type="number" min="0" max="20" value="6"></div>
+  <div class="f"><label for="infill">Infill<small>%</small></label><input id="infill" data-k type="number" min="0" max="100" step="5" value="40"></div>
+  <div class="f"><label for="pat">Infill pattern</label><select id="pat" data-k><option value="grid">Grid</option><option value="lines">Lines</option></select></div>
+  <div class="f"><label for="spd">Speed</label><select id="spd" data-k><option value="0.6">Careful</option><option value="1" selected>Normal</option><option value="1.35">Fast</option></select></div>
+  <div class="f"><label for="noz">Nozzle temperature<small>°C</small></label><input id="noz" data-k type="number" min="170" max="300" value="220"></div>
+  <div class="f"><label for="bedt">Bed temperature<small>°C</small></label><input id="bedt" data-k type="number" min="0" max="110" value="60"></div>
+  <div class="f"><label for="brim">Brim<small>mm, 0 for none</small></label><input id="brim" data-k type="number" min="0" max="20" value="0"></div>
+  <div class="f"><label for="copies">Copies</label><input id="copies" data-k type="number" min="1" max="36" value="1"></div>
+</section>
+</div></main>
+
+<style>
+.out{background:var(--pk);color:var(--pki);margin-top:24px}
+.out .wrap{display:grid;gap:14px;padding-block:22px 26px}
+.big{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.big button{border-color:var(--pki)}.big .go{min-width:12em;font-size:18px}
+.pr{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.pr label{font-weight:600;width:100%}.pr input{flex:1 1 12em;min-height:44px;border:2px solid var(--pki);border-radius:10px;background:var(--bg);color:var(--ink);padding:0 10px}
+a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;border:2px solid var(--pki);padding:0 16px;font-weight:600;color:inherit;text-decoration:none}a.btn.go{background:var(--em);border-color:var(--em);color:#fff}a.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
+.bar{height:10px;border-radius:99px;background:#ffffff80;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--em)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:14px}
+.stats b{display:block;font-size:30px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}.stats span{font-size:14px}
+</style>
+<section class="out" aria-labelledby="h-out"><div class="wrap">
+  <h2 id="h-out" style="margin:0">Slice and save</h2>
+  <div class="big"><button class="go" id="slice" disabled>Slice</button><button id="save" disabled>Save G-code</button><button id="copy" hidden disabled>Copy G-code</button></div>
+  <div class="pr" id="pRow"><label for="pip">Printer address<small style="display:block;font-weight:400;opacity:.8;font-size:13px">IP from the printer's Network screen, e.g. 192.168.1.50</small></label><input id="pip" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50"><a class="btn" id="openP" href="#" target="_blank" rel="noopener" aria-disabled="true">Open printer page</a></div>
+  <p class="msg" id="sdNote" hidden>The Neptune 3 Pro has no network connection. Tap Save G-code, copy the file to the printer's microSD card, and print it from the screen.</p>
+  <div id="lanBox" hidden>
+    <div class="big"><button class="go" id="printNow" disabled>Print now</button><button id="sendOnly" disabled>Send without printing</button><button id="chk">Check printer</button></div>
+    <p class="msg" id="pStat" role="status"></p>
+  </div>
+  <div class="bar" id="bar" hidden><i></i></div>
+  <p class="msg" id="mOut">Make or open a model to start.</p>
+  <div class="stats" id="stats" hidden></div>
+</div></section>
+
+<style>
+.how .wrap{padding-block:26px 40px}.how ol{margin:0;padding-left:1.3em;display:grid;gap:10px;max-width:70ch}
+.how p{max-width:70ch;font-size:15px}
+</style>
+<section class="how" aria-labelledby="h-how"><div class="wrap">
+  <h2 id="h-how">Send it to the printer from your phone</h2>
+  <ol id="lanHow" hidden>
+    <li>Enter the printer's IP address once, from its Network screen. The app remembers it.</li>
+    <li>Tap <b>Check printer</b> to see that it is ready, then slice.</li>
+    <li>Tap <b>Print now</b>. The file goes to the printer and the print starts, after the printer's usual auto-leveling.</li>
+  </ol>
+  <ol id="webHow">
+    <li>Tap <b>Save G-code</b>. The file is saved as <b>name.gcode.txt</b>, because files can only leave this page as common types.</li>
+    <li>In your phone's Files app, rename it to end in <b>.gcode</b> (delete the .txt).</li>
+    <li>Enter the printer's IP address once (from its Network screen). The app remembers it.</li>
+    <li>With your phone on the same Wi-Fi, tap <b>Open printer page</b>, upload the .gcode file there and start the print.</li>
+  </ol>
+  <p>This slicer covers walls, solid top and bottom, grid or line infill, brim and copies. It does not make supports, so print parts that stand on a flat face with no big overhangs. The start and end G-code follow Elegoo's Centauri Carbon profile.</p>
+</div></section>
+
+<script>/*CLIPPER*/</script>
+<script>/*CORE*/</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let placedWind = 1, base = null, name = 'spacer', placed = null, result = null, gtext = '', view = 'model', yaw = -0.7, pitch = 0.95, dl = null;
+
+/* ---- settings memory ---- */
+const KEY = 'pocketSlicer.v1';
+const fields = [...document.querySelectorAll('[data-k]')];
+try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); fields.forEach(f => { if (s[f.id] != null) f.value = s[f.id]; }); } catch (e) {}
+const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(fields.map(f => [f.id, f.value])))); } catch (e) {} };
+const MAT = { plap: [220, 60], pla: [210, 60], petg: [240, 70] };
+$('mat').addEventListener('change', () => { const [n, b] = MAT[$('mat').value]; $('noz').value = n; $('bedt').value = b; });
+fields.forEach(f => f.addEventListener('change', () => { remember(); stale(); }));
+const PR = () => PS.PRINTERS[$('printer').value] || PS.PRINTERS.cc;
+const IPK = 'pocketSlicer.ips'; let ips = {};
+try { ips = JSON.parse(localStorage.getItem(IPK) || '{}'); const old = JSON.parse(localStorage.getItem(KEY) || '{}').pip; if (old && !ips.cc) ips.cc = old; } catch (e) {}
+const saveIps = () => { try { localStorage.setItem(IPK, JSON.stringify(ips)); } catch (e) {} };
+const LAN = !!document.querySelector('meta[name="pocket-lan"]');
+const ipNow = () => $('pip').value.trim().replace(/^https?:\/\//i, '').replace(/[\/:].*$/, '');
+function printerLink() {
+  const v = $('pip').value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, ''), a = $('openP');
+  const ok = /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(v) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.local(:\d+)?$/i.test(v);
+  a.href = ok ? 'http://' + v + '/' : '#'; a.setAttribute('aria-disabled', !ok);
+  a.classList.toggle('go', ok && !!gtext && !LAN);
+  if (LAN) { const ip4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(ipNow()); $('printNow').disabled = $('sendOnly').disabled = !(ip4 && gtext); $('chk').disabled = !ip4; }
+}
+function printerUI() {
+  const p = PR(), net = p.net !== 'none';
+  $('bedLbl').textContent = `${p.short}: bed ${p.bed[0]} × ${p.bed[1]} × ${p.bed[2]} mm`;
+  $('pRow').hidden = !net; $('sdNote').hidden = net; $('lanBox').hidden = !(LAN && net);
+  $('pip').value = ips[$('printer').value] || ''; printerLink();
+}
+if (LAN) {
+  $('lanHow').hidden = false; $('webHow').hidden = true;
+  const d = { cc: document.querySelector('meta[name="pocket-printer"]').content, n4max: document.querySelector('meta[name="pocket-n4"]').content };
+  for (const k in d) if (d[k] && !ips[k]) ips[k] = d[k];
+  const ps = (t, bad) => { $('pStat').textContent = t; $('pStat').className = 'msg' + (bad ? ' err' : ''); };
+  const api = async (url, o) => { try { const r = await fetch(url, o); return await r.json(); } catch (e) { return { ok: false, message: 'Could not reach the Pocket Slicer server.' }; } };
+  $('chk').onclick = async () => { ps('Checking the printer…'); $('chk').disabled = true;
+    const j = await api('/api/status?kind=' + (PR().net === 'moonraker' ? 'moonraker' : 'sdcp') + '&printer=' + encodeURIComponent(ipNow())); ps(j.ok ? j.text : j.message, !j.ok || j.busy); printerLink(); };
+  const send = async start => {
+    if (!gtext) return; $('printNow').disabled = $('sendOnly').disabled = true;
+    ps(start ? 'Sending to the printer and starting the print…' : 'Sending to the printer…');
+    const stamp = new Date(), p2 = n => String(n).padStart(2, '0');
+    const nm = fname() + '_' + stamp.getFullYear() + p2(stamp.getMonth() + 1) + p2(stamp.getDate()) + '-' + p2(stamp.getHours()) + p2(stamp.getMinutes()) + '.gcode';
+    const j = await api('/api/print', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'X-Kind': PR().net === 'moonraker' ? 'moonraker' : 'sdcp', 'X-Printer': ipNow(), 'X-Name': nm, 'X-Start': start ? '1' : '0' }, body: gtext });
+    ps(j.message, !j.ok); printerLink();
+  };
+  $('printNow').onclick = () => send(true); $('sendOnly').onclick = () => send(false);
+}
+$('pip').addEventListener('input', () => { ips[$('printer').value] = $('pip').value.trim(); saveIps(); printerLink(); });
+$('printer').addEventListener('change', () => { printerUI(); place(); });
+printerUI();
+
+const frac = s => { s = String(s).trim().replace(/["”in]+$/, '').trim(); let m;
+  if ((m = s.match(/^(\d+)[\s-]+(\d+)\/(\d+)$/))) return +m[1] + m[2] / m[3];
+  if ((m = s.match(/^(\d+)\/(\d+)$/))) return m[1] / m[2]; return parseFloat(s); };
+
+/* ---- drawing ---- */
+function size() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const css = v => ({ '--ink': dark() ? '#eaf6ef' : '#0b0f0d', '--line': dark() ? 'rgba(234,246,239,.16)' : 'rgba(11,15,13,.13)' })[v];
+new MutationObserver(() => draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+function draw(fast) { size(); view === 'model' ? drawModel(fast) : drawLayer(); }
+function drawModel(fast) {
+  const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const b = placed ? PS.bounds(placed) : [0, 0, 0, 256, 256, 0];
+  const BD = PR().bed, mx = placed ? (b[0] + b[3]) / 2 : BD[0] / 2, my = placed ? (b[1] + b[4]) / 2 : BD[1] / 2, mz = placed ? b[5] / 2 : 0;
+  const R = placed ? Math.max(30, Math.hypot(b[3] - b[0], b[4] - b[1], b[5]) * .62) : BD[0] * .75, k = Math.min(W, H) / (2 * R);
+  const P = (x, y, z) => { x -= mx; y -= my; z -= mz; const X = x * cy - y * sy, Y = x * sy + y * cy; return [W / 2 + X * k, H / 2 - (z * cp - Y * sp) * k, Y * cp + z * sp]; };
+  /* bed grid */
+  ctx.strokeStyle = css('--line'); ctx.lineWidth = 1 * (devicePixelRatio || 1);
+  ctx.beginPath(); for (let f = 0; f <= 8; f++) { const gx = BD[0] * f / 8, gy = BD[1] * f / 8; let a = P(gx, 0, 0), c = P(gx, BD[1], 0); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); a = P(0, gy, 0); c = P(BD[0], gy, 0); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); } ctx.stroke();
+  if (!placed) return;
+  const wind = placedWind, t = placed, n = t.length / 9, step = fast && n > 20000 ? Math.ceil(n / 20000) : 1, F = [];
+  for (let i = 0; i < n; i += step) {
+    const p = i * 9, a = P(t[p], t[p + 1], t[p + 2]), bb = P(t[p + 3], t[p + 4], t[p + 5]), c = P(t[p + 6], t[p + 7], t[p + 8]);
+    const ux = t[p + 3] - t[p], uy = t[p + 4] - t[p + 1], uz = t[p + 5] - t[p + 2], vx = t[p + 6] - t[p], vy = t[p + 7] - t[p + 1], vz = t[p + 8] - t[p + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1;
+    const sh = Math.abs((nx * .35 + ny * -.45 + nz * .82) / l);
+    const sa = (bb[0] - a[0]) * (c[1] - a[1]) - (bb[1] - a[1]) * (c[0] - a[0]);
+    if (sa * wind < 0) continue;
+    F.push([a, bb, c, 0, sh]);
+  }
+  const img = ctx.createImageData(W, H), px = img.data, zb = new Float32Array(W * H).fill(-1e9);
+  const hsl = (l) => { l /= 100; const a = l * Math.min(l, 1 - l), f = (q) => { const k = (q + 158 / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; };
+  for (const [a, bb, c, , sh] of F) {
+    const [r, g, bl] = hsl(Math.max(18, Math.min(80, 30 + sh * 42)));
+    const x0 = Math.max(0, Math.floor(Math.min(a[0], bb[0], c[0]))), x1 = Math.min(W - 1, Math.ceil(Math.max(a[0], bb[0], c[0])));
+    const y0 = Math.max(0, Math.floor(Math.min(a[1], bb[1], c[1]))), y1 = Math.min(H - 1, Math.ceil(Math.max(a[1], bb[1], c[1])));
+    const ar = (bb[0] - a[0]) * (c[1] - a[1]) - (bb[1] - a[1]) * (c[0] - a[0]); if (!ar) continue;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const X = x + .5, Y = y + .5;
+      const w0 = ((bb[0] - X) * (c[1] - Y) - (bb[1] - Y) * (c[0] - X)) / ar, w1 = ((c[0] - X) * (a[1] - Y) - (c[1] - Y) * (a[0] - X)) / ar, w2 = 1 - w0 - w1;
+      if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+      const d = w0 * a[2] + w1 * bb[2] + w2 * c[2], o = y * W + x;
+      if (d <= zb[o]) continue; zb[o] = d; const q = o * 4; px[q] = r; px[q + 1] = g; px[q + 2] = bl; px[q + 3] = 255;
+    }
+  }
+  const oc = new OffscreenCanvas(W, H); oc.getContext('2d').putImageData(img, 0, 0); ctx.drawImage(oc, 0, 0);
+}
+const COL = { outer: '#e0457b', inner: '#00a86b', solid: null, sparse: '#9aa59f', brim: '#c9a227' };
+function drawLayer() {
+  const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H); if (!result) return;
+  const i = +$('lsl').value, b = result.bounds, pad = 6, sc = Math.min(W / (b[3] - b[0] + 2 * pad), H / (b[4] - b[1] + 2 * pad));
+  const ox = W / 2 - (b[0] + b[3]) / 2 * sc, oy = H / 2 + (b[1] + b[4]) / 2 * sc, S = PS.SC;
+  const path = (q, col, lw) => { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); q.p.forEach((v, j) => { const x = ox + v.X / S * sc, y = oy - v.Y / S * sc; j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (q.c) ctx.closePath(); ctx.stroke(); };
+  const lw = Math.max(1, result.layers[i].w * sc * .8);
+  if (i > 0) { ctx.globalAlpha = .15; result.layers[i - 1].paths.forEach(q => path(q, css('--ink'), lw)); ctx.globalAlpha = 1; }
+  result.layers[i].paths.forEach(q => path(q, COL[q.t] || css('--ink'), lw));
+  const L = result.layers[i]; $('lout').textContent = `Layer ${i + 1} / ${result.layers.length} · ${L.z.toFixed(2)} mm`;
+}
+let drag = null;
+cv.addEventListener('pointerdown', e => { if (view !== 'model') return; drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - drag[0]) * .01; pitch = Math.max(.05, Math.min(1.5, pitch + (e.clientY - drag[1]) * .01)); drag = [e.clientX, e.clientY]; requestAnimationFrame(() => draw(true)); });
+cv.addEventListener('pointerup', () => { if (drag) { drag = null; draw(); } });
+const ro = new ResizeObserver(() => draw()); ro.observe(cv);
+$('lsl').addEventListener('input', drawLayer);
+function setView(v) { view = v; $('vModel').setAttribute('aria-pressed', v === 'model'); $('vLayers').setAttribute('aria-pressed', v === 'layers');
+  $('lrow').hidden = $('legend').hidden = v !== 'layers'; $('vhint').hidden = v !== 'model'; draw(); }
+$('vModel').onclick = () => setView('model'); $('vLayers').onclick = () => setView('layers');
+
+/* ---- model ---- */
+function place() {
+  if (!base) return;
+  const n = Math.max(1, Math.min(36, +$('copies').value || 1)), sc = (+$('scale').value || 100) / 100;
+  const m = sc === 1 ? base : PS.scale(base, sc);
+  const BD = PR().bed; placed = PS.arrange(m, n, BD[0] / 2, BD[1] / 2, 6);
+  let vol = 0; for (let i = 0; i < m.length; i += 9) vol += m[i] * (m[i + 4] * m[i + 8] - m[i + 5] * m[i + 7]) - m[i + 1] * (m[i + 3] * m[i + 8] - m[i + 5] * m[i + 6]) + m[i + 2] * (m[i + 3] * m[i + 7] - m[i + 4] * m[i + 6]);
+  placedWind = vol >= 0 ? 1 : -1;
+  const b = PS.bounds(placed), one = PS.bounds(m);
+  const fits = b[0] >= 0 && b[1] >= 0 && b[3] <= BD[0] && b[4] <= BD[1] && b[5] <= BD[2];
+  $('mInfo').className = 'msg' + (fits ? '' : ' err');
+  $('mInfo').textContent = `${name}: ${(one[3] - one[0]).toFixed(1)} × ${(one[4] - one[1]).toFixed(1)} × ${(one[5]).toFixed(1)} mm` + (n > 1 ? `, ${n} copies` : '') + (fits ? '' : '. Too big for the bed.');
+  $('slice').disabled = !fits; $('tools').hidden = $('scaleRow').hidden = false;
+  stale(); setView('model');
+}
+function setBase(t, nm) { base = PS.normalize(t); name = nm; place(); }
+function stale() { result = null; gtext = ''; $('save').disabled = $('copy').disabled = true; $('vLayers').disabled = true; $('stats').hidden = true;
+  if (base) $('mOut').textContent = 'Ready to slice.'; if (view === 'layers') setView('model'); }
+$('copies').addEventListener('change', place); $('scale').addEventListener('change', place);
+$('gMake').onclick = () => {
+  const tube = frac($('g_tube').value) * 25.4, lift = frac($('g_lift').value) * 25.4, clr = +$('g_clr').value, wall = +$('g_wall').value, sleeve = +$('g_sleeve').value;
+  if (!(tube > 5 && lift > .3 && wall > .5 && clr >= 0 && sleeve >= 0)) { $('mInfo').className = 'msg err'; $('mInfo').textContent = 'Check the sizes: tube and gap must be numbers like 1 1/2 and 5/16.'; return; }
+  setBase(PS.spacer({ tube, lift, clr, wall, sleeve }), `Spacer ${$('g_tube').value}in tube, ${$('g_lift').value}in lift`);
+};
+const src = s => { $('sGen').setAttribute('aria-pressed', s === 'gen'); $('sStl').setAttribute('aria-pressed', s === 'stl'); $('pGen').hidden = s !== 'gen'; $('pStl').hidden = s !== 'stl'; };
+$('sGen').onclick = () => src('gen'); $('sStl').onclick = () => src('stl');
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { setBase(PS.parseSTL(await f.arrayBuffer()), f.name.replace(/\.stl$/i, '')); }
+  catch (err) { $('mInfo').className = 'msg err'; $('mInfo').textContent = err.message; }
+});
+$('rX').onclick = () => { base = PS.rotate(base, 'x', 90); place(); };
+$('rY').onclick = () => { base = PS.rotate(base, 'y', 90); place(); };
+$('rZ').onclick = () => { base = PS.rotate(base, 'z', 90); place(); };
+
+/* ---- slicing ---- */
+function thumb() {
+  const c = document.createElement('canvas'); c.width = c.height = 144; const keep = [cv.width, cv.height];
+  const g = c.getContext('2d'); const v = view; view = 'model'; drawModel(); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 144, 144);
+  const s = Math.min(144 / cv.width, 144 / cv.height) * 1.25; g.drawImage(cv, (144 - cv.width * s) / 2, (144 - cv.height * s) / 2, cv.width * s, cv.height * s);
+  view = v; draw(); return c.toDataURL('image/png').split(',')[1];
+}
+$('slice').onclick = async () => {
+  if (!placed) return; const btn = $('slice'); btn.disabled = true; $('bar').hidden = false; $('stats').hidden = true;
+  const bar = $('bar').firstElementChild, mat = $('mat').value, tb = +$('tb').value;
+  const cfg = { printer: $('printer').value, lh: +$('lh').value, first: Math.max(.2, +$('lh').value), walls: +$('walls').value, top: tb, bottom: tb, infill: +$('infill').value / 100,
+    pattern: $('pat').value, speed: +$('spd').value, nozzle: +$('noz').value, bed: +$('bedt').value, brim: +$('brim').value,
+    pla: mat !== 'petg', fan: mat === 'petg' ? 40 : 100, maxvol: mat === 'petg' ? 12 : 21 };
+  try {
+    const t0 = performance.now();
+    result = await PS.slice(placed, cfg, (p, m) => { bar.style.width = (p * 100).toFixed(0) + '%'; $('mOut').textContent = m + '…'; });
+    await new Promise(r => setTimeout(r, 0));
+    const g = PS.gcode(result, { thumb: thumb() }); gtext = g.text;
+    bar.style.width = '100%';
+    $('mOut').textContent = `Sliced in ${((performance.now() - t0) / 1000).toFixed(1)} s. Estimates are approximate.`;
+    $('stats').hidden = false;
+    $('stats').innerHTML = [[PS.fmtTime(g.time).replace(/ \d+s$/, ''), 'print time'], [g.grams.toFixed(1) + ' g', 'filament'], [g.meters.toFixed(2) + ' m', 'filament length'], [g.layers, 'layers']]
+      .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+    $('lsl').max = result.layers.length - 1; $('lsl').value = Math.min(result.layers.length - 1, Math.round(result.layers.length * .3));
+    printerLink(); $('vLayers').disabled = false; $('save').disabled = !dl; $('copy').disabled = false; setView('layers');
+  } catch (err) { $('mOut').textContent = 'Slicing failed: ' + err.message; result = null; }
+  finally { btn.disabled = false; setTimeout(() => { $('bar').hidden = true; bar.style.width = '0'; }, 600); }
+};
+const fname = () => (name.replace(/[^A-Za-z0-9 _.-]+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'model') + '_' + { cc: 'CC', n4max: 'N4Max', n3pro: 'N3Pro' }[$('printer').value];
+const blobSave = (data, fn) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = fn; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
+$('save').onclick = async () => {
+  if (LAN && gtext) { blobSave(gtext, fname() + '.gcode'); return; }
+  if (!gtext || !dl) return;
+  try { await dl.save({ filename: fname() + '.gcode.txt', data: gtext }); $('mOut').textContent = $('openP').getAttribute('aria-disabled') === 'false' ? 'Saved. Rename it to end in .gcode, then tap Open printer page and upload it.' : 'Saved. Rename it to end in .gcode, then add your printer address above to open its upload page.'; printerLink(); }
+  catch (e) { $('mOut').textContent = e && e.code === 'declined' ? 'Save cancelled.' : e && e.code === 'host_unavailable' ? 'This app view cannot save files. Open the page in your phone browser instead.' : 'Could not save: ' + (e && e.message || e); }
+};
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(gtext); $('mOut').textContent = 'G-code copied.'; } catch (e) { $('mOut').textContent = 'Copy was blocked here.'; } };
+$('sStlSave').onclick = async () => {
+  if (LAN && placed) { blobSave(PS.toSTL(placed), fname() + '.stl'); return; }
+  if (!placed || !dl) return;
+  try { await dl.save({ filename: fname() + '.stl', data: new Blob([PS.toSTL(placed)]) }); } catch (e) { if (e && e.code !== 'declined') $('mInfo').textContent = 'Could not save the STL.'; }
+};
+if (LAN) { dl = { lan: true }; } else (async () => {
+  for (let k = 0; k < 40 && !(window.claude && window.claude.use); k++) await new Promise(r => setTimeout(r, 100));
+  try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  if (!dl) { $('copy').hidden = false; $('save').hidden = true; $('sStlSave').hidden = true; }
+  else if (gtext) $('save').disabled = false;
+})();
+
+printerLink();
+/* start with the spacer from the bunk-bed job */
+$('gMake').click();
+}
+</script>
+</body>
+</html>
