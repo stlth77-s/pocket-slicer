@@ -30,14 +30,13 @@ services:
         else
           cp /app/pocket_slicer.py /tmp/run.py; echo "GitHub not reachable, using the SMB copy"
         fi
-        exec python3 /tmp/run.py --port 8765 --printer 192.168.1.90 --neptune4 NEPTUNE_IP
+        exec python3 /tmp/run.py --port 8765 --printer 192.168.1.90 --neptune4 192.168.1.145
     ports:
       - "8765:8765"
     volumes:
       - /mnt/truenas/slicer/pocket-slicer:/app:ro
 ```
 
-Replace `NEPTUNE_IP` with the Neptune 4 Max address, or delete `--neptune4 NEPTUNE_IP`.
 To update: Apps > pocket-slicer > Stop, then Start. GitHub can take up to 5 minutes to serve a new push.
 
 Then open `http://192.168.1.27:8765` on a phone on the same Wi-Fi.
