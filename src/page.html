@@ -347,6 +347,7 @@ $('sStlSave').onclick = async () => {
   if (!placed || !dl) return;
   try { await dl.save({ filename: fname() + '.stl', data: new Blob([PS.toSTL(placed)]) }); } catch (e) { if (e && e.code !== 'declined') $('mInfo').textContent = 'Could not save the STL.'; }
 };
+if (LAN && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 if (LAN) { dl = { lan: true }; } else (async () => {
   for (let k = 0; k < 40 && !(window.claude && window.claude.use); k++) await new Promise(r => setTimeout(r, 100));
   try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }

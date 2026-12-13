@@ -11,5 +11,7 @@ page = page.replace("<script>/*CORE*/</script>", "<script>" + (src / "core.js").
 import datetime
 build = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 server = (src / "server_src.py").read_text().replace('"__PAGE__"', '"' + base64.b64encode(page.encode()).decode() + '"').replace('"__BUILD__"', '"' + build + '"')
+for n in ("192", "512"):
+    server = server.replace(f'"__ICON{n}__"', '"' + base64.b64encode((src / f"icons/icon-{n}.png").read_bytes()).decode() + '"')
 (root / "pocket_slicer.py").write_text(server)
 print("built", len(page), "byte page,", len(server), "byte server")

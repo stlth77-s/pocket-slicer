@@ -13,6 +13,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE_B64 = "__PAGE__"
 BUILD = "__BUILD__"
+ICONS = {"/icon-192.png": "__ICON192__", "/icon-512.png": "__ICON512__"}
+MANIFEST = json.dumps({
+    "name": "Pocket Slicer", "short_name": "Slicer", "id": "/", "start_url": "/", "scope": "/",
+    "display": "standalone", "orientation": "portrait", "background_color": "#04140d", "theme_color": "#00a86b",
+    "description": "Slice and print on your Elegoo printers from your phone.",
+    "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+              {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]})
+SW = """const C = 'pocket-slicer';
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/')) return;
+  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(C).then(x => x.put(e.request, c)); return r; })
+    .catch(() => caches.match(e.request)));
+});
+"""
 UPDATE_URL = "https://raw.githubusercontent.com/stlth77-s/pocket-slicer/main/pocket_slicer.py"
 CHUNK = 1024 * 1024
 IDLE_CODES = {0, 8, 9, 19, 20, 21, 22}          # PrintInfo.Status values with no job holding the printer
@@ -446,11 +463,25 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             page = base64.b64decode(PAGE_B64).decode().replace(
-                "<!--LAN-->", f'<meta name="pocket-lan" content="1"><meta name="pocket-printer" content="{self.server.printer or ""}"><meta name="pocket-n4" content="{self.server.n4 or ""}">')
+                "<!--LAN-->", f'<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#00a86b"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-192.png">'
+                f'<meta name="pocket-lan" content="1"><meta name="pocket-printer" content="{self.server.printer or ""}"><meta name="pocket-n4" content="{self.server.n4 or ""}">')
             b = page.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        elif self.path in ICONS or self.path in ("/manifest.webmanifest", "/sw.js"):
+            if self.path in ICONS:
+                b, ct = base64.b64decode(ICONS[self.path]), "image/png"
+            elif self.path == "/sw.js":
+                b, ct = SW.encode(), "text/javascript"
+            else:
+                b, ct = MANIFEST.encode(), "application/manifest+json"
+            self.send_response(200)
+            self.send_header("Content-Type", ct)
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(b)
         elif self.path == "/api/version":

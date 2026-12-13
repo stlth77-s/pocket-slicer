@@ -50,3 +50,16 @@ Then open `http://192.168.1.27:8765` on a phone on the same Wi-Fi.
 - `src/server_src.py`: LAN server and printer protocols
 - `src/vendor/clipper.js`: Clipper polygon library (Boost Software License)
 - `web/index.html`: the page alone, for hosting without the server
+
+## Install as an app on Android (Chrome)
+
+Chrome installs apps only from secure addresses, and the server uses plain http on the home network.
+Tell Chrome to trust it once:
+
+1. Open `chrome://flags/#unsafely-treat-insecure-origin-as-secure` in Chrome.
+2. Turn it **Enabled** and type `http://192.168.1.27:8765` in the box.
+3. Tap **Relaunch**.
+4. Open `http://192.168.1.27:8765`, then ⋮ menu > **Add to home screen** > **Install**.
+
+The app opens full screen with its own icon. It keeps a copy of the page, so slicing still works
+when the server is down; checking and sending to printers needs the server.
