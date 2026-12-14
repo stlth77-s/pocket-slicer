@@ -8,7 +8,7 @@ Also sends to a Neptune 4 series printer through its Moonraker API.
 
 Standard library only. Run:  python3 pocket_slicer.py --port 8765 --printer 192.168.1.50
 """
-import argparse, base64, hashlib, http.client, ipaddress, json, os, plistlib, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
+import argparse, base64, io, xml.etree.ElementTree as ET, zipfile, urllib.parse, urllib.request, hashlib, http.client, ipaddress, json, os, plistlib, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE_B64 = "__PAGE__"
@@ -566,6 +566,274 @@ class DualServer(ThreadingHTTPServer):
                 except OSError:
                     pass
 
+
+# ---------------------------------------------------------------- Printables search (their site's own GraphQL; search and details need no sign-in)
+PRINTABLES_API = os.environ.get("PRINTABLES_API", "https://api.printables.com/graphql/")
+MEDIA = "https://media.printables.com/"
+NOT_FOR_KIDS = re.compile(r"\b(nsfw|sexy|nude|naked|boob|penis|gun|guns|pistol|rifle|ar-?15|glock|ammo|ammunition|silencer|suppressor|"
+                          r"weapon|knife|knives|blade|dagger|switchblade|brass knuckle|drug|weed|bong|pipe|vape|skull mask)\b", re.I)
+
+
+def printables(query, variables):
+    req = urllib.request.Request(PRINTABLES_API, json.dumps({"query": query, "variables": variables}).encode(),
+                                 {"Content-Type": "application/json", "User-Agent": "PocketSlicer/1 (home use)"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            j = json.loads(r.read())
+    except Exception as e:
+        raise PrinterError(f"Could not reach Printables: {e}")
+    if j.get("errors") and not j.get("data"):
+        raise PrinterError("Printables did not accept the search: " + str(j["errors"][0].get("message", ""))[:120])
+    return j.get("data") or {}
+
+
+def kid_ok(m):
+    return not m.get("nsfw") and not m.get("premium") and not (m.get("price") or 0) and not NOT_FOR_KIDS.search(m.get("name") or "")
+
+
+def search_printables(q, offset=0):
+    d = printables("""query S($query: String!, $limit: Int, $offset: Int) {
+      result: searchPrints2(query: $query, printType: print, limit: $limit, offset: $offset, ordering: best_match) {
+        totalCount items { id name slug likesCount downloadCount premium price nsfw user { publicUsername } image { filePath } } } }""",
+                   {"query": q[:80], "limit": 36, "offset": offset})
+    res = d.get("result") or {}
+    items = [{"id": str(m["id"]), "name": m.get("name") or "", "author": (m.get("user") or {}).get("publicUsername") or "",
+              "likes": m.get("likesCount") or 0, "downloads": m.get("downloadCount") or 0,
+              "image": MEDIA + m["image"]["filePath"] if (m.get("image") or {}).get("filePath") else "",
+              "url": f"https://www.printables.com/model/{m['id']}-{m.get('slug') or ''}"}
+             for m in res.get("items") or [] if kid_ok(m)]
+    return {"ok": True, "items": items, "total": res.get("totalCount") or 0, "next": offset + 36}
+
+
+def printables_model(mid):
+    d = printables("""query M($id: ID!) { model: print(id: $id) {
+        id name slug summary nsfw premium price user { publicUsername } license { name abbreviation }
+        images { filePath } stls { id name fileSize } } }""", {"id": mid})
+    m = d.get("model")
+    if not m or not kid_ok(m):
+        raise PrinterError("That model is not available here.")
+    return {"ok": True, "id": str(m["id"]), "name": m.get("name") or "", "summary": m.get("summary") or "",
+            "author": (m.get("user") or {}).get("publicUsername") or "",
+            "license": ((m.get("license") or {}).get("name") or ""),
+            "images": [MEDIA + i["filePath"] for i in (m.get("images") or [])[:6] if i.get("filePath")],
+            "files": [{"name": f.get("name"), "size": f.get("fileSize")} for f in m.get("stls") or []],
+            "url": f"https://www.printables.com/model/{m['id']}-{m.get('slug') or ''}"}
+
+
+# ---------------------------------------------------------------- the kids' library (a folder on the TrueNAS)
+LIB = {"dir": "/app/library"}
+lib_lock = threading.Lock()
+SAFE = re.compile(r"[^A-Za-z0-9_. -]+")
+
+
+def safe_name(n, default="model"):
+    n = SAFE.sub("_", os.path.basename(n or "")).strip(" .")[:90]
+    return n or default
+
+
+def mdir(mid):
+    if not re.fullmatch(r"[pu][0-9a-z]{1,40}", mid or ""):
+        raise PrinterError("Unknown library item.")
+    return os.path.join(LIB["dir"], mid)
+
+
+def read_meta(mid):
+    try:
+        with open(os.path.join(mdir(mid), "meta.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write_meta(mid, meta):
+    p = os.path.join(mdir(mid), "meta.json")
+    with open(p + ".tmp", "w") as f:
+        json.dump(meta, f, indent=1)
+    os.replace(p + ".tmp", p)
+
+
+def threemf_to_stl(data):
+    """Merge every printable object of a 3MF into one binary STL (build-item and component transforms applied)."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    ns = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+    pns = "{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}"
+    roots, objs = {}, {}
+
+    def load(path):
+        path = path.lstrip("/")
+        if path not in roots:
+            roots[path] = ET.fromstring(z.read(path))
+            for o in roots[path].iter(ns + "object"):
+                objs[(path, o.get("id"))] = o
+        return roots[path]
+
+    main = next((n for n in z.namelist() if n.lower().endswith("3d/3dmodel.model")), None)
+    if not main:
+        raise PrinterError("That 3MF file has no model inside.")
+    root = load(main)
+    I = (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+    def mat(s):
+        if not s:
+            return I
+        v = [float(x) for x in s.split()]
+        return tuple(v) if len(v) == 12 else I
+
+    def mul(a, b):   # apply a then b (3MF row-vector convention)
+        r = []
+        for i in range(3):
+            for j in range(3):
+                r.append(sum(a[i * 3 + k] * b[k * 3 + j] for k in range(3)))
+        for j in range(3):
+            r.append(sum(a[9 + k] * b[k * 3 + j] for k in range(3)) + b[9 + j])
+        return tuple(r)
+
+    tris = []
+
+    def emit(path, oid, m, depth=0):
+        o = objs.get((path, oid))
+        if o is None or depth > 8:
+            return
+        mesh = o.find(ns + "mesh")
+        if mesh is not None:
+            vs = [(float(v.get("x")), float(v.get("y")), float(v.get("z"))) for v in mesh.find(ns + "vertices")]
+            tv = [(x * m[0] + y * m[3] + z * m[6] + m[9], x * m[1] + y * m[4] + z * m[7] + m[10], x * m[2] + y * m[5] + z * m[8] + m[11]) for x, y, z in vs]
+            for t in mesh.find(ns + "triangles"):
+                tris.append((tv[int(t.get("v1"))], tv[int(t.get("v2"))], tv[int(t.get("v3"))]))
+        comps = o.find(ns + "components")
+        if comps is not None:
+            for c in comps:
+                p = c.get(pns + "path") or path
+                load(p.lstrip("/"))
+                emit(p.lstrip("/"), c.get("objectid"), mul(mat(c.get("transform")), m), depth + 1)
+
+    build = root.find(ns + "build")
+    for item in (build if build is not None else []):
+        if item.get("printable") == "0":
+            continue
+        p = (item.get(pns + "path") or main).lstrip("/")
+        load(p)
+        emit(p, item.get("objectid"), mat(item.get("transform")))
+    if not tris:
+        raise PrinterError("No printable shapes were found in that 3MF file.")
+    out = bytearray(84); struct.pack_into("<I", out, 80, len(tris))
+    for a, b, c in tris:
+        out += struct.pack("<12fH", 0, 0, 0, *a, *b, *c, 0)
+    return bytes(out)
+
+
+def collect_models(name, data):
+    """(filename, stl bytes) pairs from an upload: .stl, .3mf or a .zip of them."""
+    low = name.lower()
+    if low.endswith(".stl"):
+        return [(safe_name(name), data)]
+    if low.endswith(".3mf"):
+        return [(safe_name(name[:-4]) + ".stl", threemf_to_stl(data))]
+    if low.endswith(".zip"):
+        out, total = [], 0
+        z = zipfile.ZipFile(io.BytesIO(data))
+        for info in z.infolist():
+            n = info.filename
+            if info.is_dir() or "__MACOSX" in n or not n.lower().endswith((".stl", ".3mf")):
+                continue
+            total += info.file_size
+            if total > 400 * 1024 * 1024 or len(out) >= 40:
+                break
+            out += collect_models(os.path.basename(n), z.read(info))
+        if not out:
+            raise PrinterError("No STL or 3MF files were in that zip.")
+        return out
+    raise PrinterError("Add an .stl, .3mf or .zip file (the kind Printables gives you).")
+
+
+def lib_add(filename, data, printables_id="", title=""):
+    items = collect_models(filename, data)
+    with lib_lock:
+        os.makedirs(LIB["dir"], exist_ok=True)
+        mid = ("p" + printables_id) if re.fullmatch(r"\d{1,12}", printables_id or "") else "u" + uuid.uuid4().hex[:12]
+        d = mdir(mid)
+        os.makedirs(d, exist_ok=True)
+        meta = read_meta(mid) or {"id": mid, "name": title or os.path.splitext(safe_name(filename))[0], "added": int(time.time()), "files": {}}
+        if mid.startswith("p") and not meta.get("url"):
+            try:
+                info = printables_model(printables_id)
+                meta.update(name=info["name"], url=info["url"], author=info["author"], license=info["license"])
+                if info["images"]:
+                    with urllib.request.urlopen(urllib.request.Request(info["images"][0], headers={"User-Agent": "PocketSlicer/1"}), timeout=20) as r:
+                        img = r.read(8 * 1024 * 1024)
+                    with open(os.path.join(d, "thumb.jpg"), "wb") as f:
+                        f.write(img)
+                    meta["thumb"] = "thumb.jpg"
+            except Exception as e:
+                log(f"could not get Printables details for {printables_id}: {e}")
+        added = []
+        for n, b in items:
+            base, k = n, 2
+            while os.path.exists(os.path.join(d, n)) and open(os.path.join(d, n), "rb").read() != b:
+                n = f"{os.path.splitext(base)[0]}_{k}.stl"; k += 1
+            with open(os.path.join(d, n), "wb") as f:
+                f.write(b)
+            meta["files"].setdefault(n, {"size": len(b)})
+            added.append(n)
+        write_meta(mid, meta)
+    log(f"library: added {len(added)} file(s) to {meta['name']}")
+    return {"ok": True, "id": mid, "files": added, "name": meta["name"]}
+
+
+def lib_list():
+    out = []
+    if not os.path.isdir(LIB["dir"]):
+        return out
+    for mid in os.listdir(LIB["dir"]):
+        meta = read_meta(mid) if re.fullmatch(r"[pu][0-9a-z]{1,40}", mid) else None
+        if not meta:
+            continue
+        d = mdir(mid)
+        files = []
+        for n in sorted(meta.get("files", {})):
+            if not os.path.exists(os.path.join(d, n)):
+                continue
+            sliced = {}
+            for pr in ("cc", "n4max", "n3pro"):
+                j = os.path.join(d, "gcode", f"{n}.{pr}.json")
+                if os.path.exists(j) and os.path.exists(j[:-5] + ".gcode"):
+                    try:
+                        sliced[pr] = json.load(open(j))
+                    except ValueError:
+                        pass
+            files.append({"name": n, "sliced": sliced})
+        if files:
+            out.append({"id": mid, "name": meta.get("name"), "author": meta.get("author", ""), "url": meta.get("url", ""),
+                        "thumb": meta.get("thumb") or ("thumb.png" if os.path.exists(os.path.join(d, "thumb.png")) else ""),
+                        "added": meta.get("added", 0), "files": files})
+    out.sort(key=lambda m: -m["added"])
+    return out
+
+
+def lib_file(mid, name):
+    n = safe_name(name)
+    meta = read_meta(mid)
+    if not meta or n not in meta.get("files", {}):
+        raise PrinterError("That file is not in the library.")
+    return os.path.join(mdir(mid), n)
+
+
+def lib_save_gcode(mid, name, printer, data, info):
+    if printer not in ("cc", "n4max", "n3pro"):
+        raise PrinterError("Unknown printer.")
+    p = lib_file(mid, name)
+    g = os.path.join(os.path.dirname(p), "gcode")
+    os.makedirs(g, exist_ok=True)
+    base = os.path.join(g, f"{os.path.basename(p)}.{printer}")
+    with open(base + ".gcode", "wb") as f:
+        f.write(data)
+    info = {k: info.get(k) for k in ("time", "grams", "layers", "settings")}
+    info["sliced"] = int(time.time())
+    with open(base + ".json", "w") as f:
+        json.dump(info, f)
+    return {"ok": True, **info}
+
+
 # ---------------------------------------------------------------- web server
 class Handler(BaseHTTPRequestHandler):
     server_version = "PocketSlicer/1"
@@ -637,6 +905,36 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+        elif self.path.startswith("/api/search?"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                self._json(search_printables((q.get("q") or [""])[0].strip(), int((q.get("offset") or ["0"])[0] or 0)))
+            except (PrinterError, ValueError) as e:
+                self._json({"ok": False, "message": str(e)})
+        elif self.path.startswith("/api/model?"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                self._json(printables_model(re.sub(r"\D", "", (q.get("id") or [""])[0])))
+            except PrinterError as e:
+                self._json({"ok": False, "message": str(e)})
+        elif self.path == "/api/library":
+            self._json({"ok": True, "items": lib_list()})
+        elif self.path.startswith("/library/"):
+            parts = [urllib.parse.unquote(x) for x in self.path.split("?")[0].split("/")[2:]]
+            try:
+                if len(parts) != 2:
+                    raise PrinterError("Not found")
+                mid, n = parts
+                p = os.path.join(mdir(mid), n) if n in ("thumb.jpg", "thumb.png") else lib_file(mid, n)
+                b = open(p, "rb").read()
+            except (PrinterError, OSError):
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", {"jpg": "image/jpeg", "png": "image/png"}.get(n[-3:].lower(), "application/octet-stream"))
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "max-age=300")
+            self.end_headers()
+            self.wfile.write(b)
         elif self.path == "/api/version":
             self._json({"ok": True, "build": BUILD, "https": bool(self.server.certs)})
         elif self.path.startswith("/api/status"):
@@ -676,6 +974,8 @@ class Handler(BaseHTTPRequestHandler):
             fid = uuid.uuid4().hex
             kept[fid] = (now, name, self.rfile.read(n))
             return self._json({"ok": True, "id": fid})
+        if self.path.startswith("/api/library/"):
+            return self._library_post()
         if self.path != "/api/print":
             return self.send_error(404)
         try:
@@ -701,6 +1001,45 @@ class Handler(BaseHTTPRequestHandler):
         except PrinterError as e:
             self._json({"ok": False, "message": str(e)})
 
+    def _body(self, limit=400 * 1024 * 1024):
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n < limit:
+            raise PrinterError("Nothing was sent.")
+        return self.rfile.read(n)
+
+    def _library_post(self):
+        h = lambda k: urllib.parse.unquote(self.headers.get(k) or "")
+        try:
+            what = self.path.split("?")[0][len("/api/library/"):]
+            if what == "add":
+                return self._json(lib_add(h("X-Name"), self._body(), h("X-Printables"), h("X-Title")))
+            if what == "thumb":
+                mid = h("X-Id")
+                img = self._body(4 * 1024 * 1024)
+                if not img.startswith(b"\x89PNG") or not read_meta(mid):
+                    raise PrinterError("Bad picture.")
+                meta = read_meta(mid)
+                if not meta.get("thumb"):
+                    open(os.path.join(mdir(mid), "thumb.png"), "wb").write(img)
+                return self._json({"ok": True})
+            if what == "gcode":
+                info = json.loads(h("X-Info") or "{}")
+                return self._json(lib_save_gcode(h("X-Id"), h("X-File"), h("X-Printer"), self._body(), info))
+            if what == "print":
+                mid, n = h("X-Id"), h("X-File")
+                g = lib_file(mid, n) + ".cc.gcode"
+                g = os.path.join(os.path.dirname(g), "gcode", os.path.basename(g))
+                if not os.path.exists(g):
+                    raise PrinterError("Slice it first.")
+                ip = self._printer(h("X-Printer-Ip"), "sdcp")
+                stamp = time.strftime("%m%d-%H%M")
+                job = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(n)[0])[:50] + f"_{stamp}.gcode"
+                return self._json(do_print(ip, job, open(g, "rb").read(), True))
+            return self.send_error(404)
+        except (PrinterError, ValueError, zipfile.BadZipFile, ET.ParseError, KeyError) as e:
+            msg = str(e) if isinstance(e, PrinterError) else f"That file could not be read ({type(e).__name__})."
+            return self._json({"ok": False, "message": msg})
+
     def log_message(self, fmt, *a):
         if "/api/" in (a[0] if a else ""):
             log(self.address_string(), fmt % a)
@@ -714,9 +1053,11 @@ def main():
     ap.add_argument("--update-minutes", type=float, default=float(os.environ.get("UPDATE_MINUTES", 15)),
                     help="check GitHub for a new version this often; 0 turns it off")
     ap.add_argument("--update-url", default=os.environ.get("UPDATE_URL", UPDATE_URL))
+    ap.add_argument("--library", default=os.environ.get("LIBRARY_DIR", "/app/library"), help="folder for the kids' library (writable)")
     ap.add_argument("--host-ip", default=os.environ.get("HOST_IP", ""), help="this server's address, e.g. 192.168.1.27 (turns on HTTPS)")
     ap.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "/app/certs"), help="where HTTPS certificates are kept (must be writable)")
     a = ap.parse_args()
+    LIB["dir"] = a.library
     srv = DualServer(("0.0.0.0", a.port), Handler)
     srv.certs = ensure_certs(a.data_dir, a.host_ip)
     if srv.certs:

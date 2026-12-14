@@ -82,6 +82,18 @@ Safari on recent iOS switches the address to https, so each device trusts the ho
 If Safari will not show the "visit this website" option (Screen Time limits on a child's device),
 download `/ca.mobileconfig` on another device and AirDrop it to the iPhone or iPad, then go on from step 3.
 
+## Find and My prints (for the kids)
+
+- **Find** searches Printables.com through the server. Paid, members-only and adult-flagged models are hidden,
+  and names with weapon or adult words are dropped. No filter is perfect.
+- Printables only hands files to a real browser now, so a kid taps **Get it on Printables**, downloads there,
+  then **Add the file I downloaded**. `.stl`, `.3mf` and `.zip` (Printables "download all") all work; 3MF files
+  are turned into STL.
+- **My prints** is the `library/` folder in the SMB share, one folder per model. Each file shows
+  **Needs slicing** or **Ready to print**. **Slice it** slices for the Centauri Carbon with the Slicer tab's
+  current settings and saves the G-code next to the model in `gcode/`. **Print it!** sends that G-code.
+- To remove something, delete its folder from `library/` over SMB.
+
 ## Updates
 
 The app's **Check for updates** button (bottom of the page) installs a newer version from GitHub

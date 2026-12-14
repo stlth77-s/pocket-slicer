@@ -42,6 +42,62 @@ header h1{font-size:clamp(32px,8vw,48px)}header p{margin:4px 0 0;font-size:15px;
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .hint{font-size:13px;opacity:.75;margin:0}
 </style>
+
+<style>
+.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}.tabs .wrap{display:flex;gap:6px;padding-block:8px}
+.tabs button{flex:1;border-radius:999px;font-size:17px;border-color:var(--line)}.tabs button[aria-pressed=true]{background:var(--em);border-color:var(--em);color:#fff}
+.kid .wrap{padding-block:18px 34px}
+.sbar{display:flex;gap:8px}.sbar input{flex:1;min-height:52px;font-size:18px;border:2px solid var(--em);border-radius:14px;padding:0 14px;background:var(--bg)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 14px}.chips button{flex:none;border-radius:999px;min-height:40px;border-color:var(--line);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:12px}
+.card{display:flex;flex-direction:column;text-align:left;padding:0;border:0;border-radius:16px;overflow:hidden;background:var(--card);color:inherit;min-height:0;font-weight:400}
+.card img,.card .ph{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--pk)}
+.card .t{padding:10px 12px 12px;font-weight:600;line-height:1.25;font-size:15px}.card small{display:block;font-weight:400;opacity:.7;margin-top:4px}
+.lib{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.lc .body{padding:12px;display:grid;gap:10px}.lc h3{margin:0;font-size:19px;line-height:1.2}
+.frow{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}.fn{font-size:14px;overflow-wrap:anywhere}
+.badge{justify-self:start;border-radius:999px;padding:3px 12px;font-size:14px;font-weight:700}.badge.ready{background:var(--em);color:#fff}.badge.todo{background:var(--pk);color:var(--pki)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}.acts .go{font-size:17px}
+.sheet{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheetIn{background:var(--bg);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px 30px;display:grid;gap:12px}
+.sheetIn img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:14px;background:var(--card)}.sheetIn h2{margin:0}.sheetIn p{margin:0}
+.steps{padding-left:1.3em;display:grid;gap:6px;margin:0}.x{justify-self:end}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.libhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}.libhead h2{margin:0}
+.hint{font-size:13px;opacity:.75}label.btn{cursor:pointer;position:relative;display:inline-flex;align-items:center;min-height:44px;border-radius:10px;border:2px solid var(--ink);padding:0 16px;font-weight:600}label.btn:focus-within{outline:3px solid var(--em);outline-offset:2px}
+#more{margin-top:14px;width:100%}
+</style>
+<nav class="tabs" id="tabs" hidden aria-label="Sections"><div class="wrap">
+  <button data-v="find" aria-pressed="false">Find</button><button data-v="lib" aria-pressed="false">My prints</button><button data-v="slicer" aria-pressed="false">Slicer</button>
+</div></nav>
+
+<section id="vFind" class="kid" hidden aria-label="Find something to print"><div class="wrap">
+  <form id="sForm" class="sbar" role="search"><input id="q" type="search" placeholder="Search for something to print" enterkeyhint="search" aria-label="Search Printables" autocomplete="off"><button class="go">Search</button></form>
+  <div class="chips" id="chips"></div>
+  <p class="msg" id="fMsg" role="status"></p>
+  <div class="grid" id="results"></div>
+  <button id="more" hidden>Show more</button>
+  <p class="hint">Models come from Printables.com. Grown-up content is filtered out, but no filter is perfect.</p>
+</div></section>
+
+<section id="vLib" class="kid" hidden aria-label="My prints"><div class="wrap">
+  <div class="libhead"><h2>My prints</h2><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div>
+  <p class="msg" id="lMsg" role="status"></p>
+  <div class="grid lib" id="libGrid"></div>
+  <p id="libEmpty" hidden>Nothing here yet. Tap <b>Find</b>, pick something fun, and add it.</p>
+</div></section>
+
+<div id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="shName"><div class="sheetIn">
+  <button class="x" id="shClose">Close</button>
+  <img id="shImg" alt="">
+  <h2 id="shName"></h2><p id="shBy" class="hint"></p>
+  <ol class="steps"><li><b>Get it:</b> tap the green button, then tap <b>Download</b> on Printables.</li><li><b>Add it:</b> come back here and tap <b>Add the file I downloaded</b>. Zip files are fine.</li></ol>
+  <div class="acts"><a class="btn go" id="shGet" target="_blank" rel="noopener">Get it on Printables</a><label class="btn">Add the file I downloaded<input type="file" id="shAdd" class="vh"></label></div>
+  <p class="msg" id="shMsg" role="status"></p>
+  <details><summary>Files in this model</summary><ul id="shFiles"></ul></details>
+</div></div>
+
+<div id="vSlicer">
 <section class="stage"><div class="wrap">
   <div class="vt" role="group" aria-label="View"><button id="vModel" aria-pressed="true">Model</button><button id="vLayers" aria-pressed="false" disabled>Layers</button></div>
   <canvas id="cv" aria-label="Model preview"></canvas>
@@ -158,6 +214,8 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
   <p>This slicer covers walls, solid top and bottom, grid or line infill, brim and copies. It does not make supports, so print parts that stand on a flat face with no big overhangs. The start and end G-code for each printer follow Elegoo's own profiles.</p>
 </div></section>
 
+</div>
+
 <script>/*CLIPPER*/</script>
 <script>/*CORE*/</script>
 <script>
@@ -220,13 +278,13 @@ const frac = s => { s = String(s).trim().replace(/["”in]+$/, '').trim(); let m
   if ((m = s.match(/^(\d+)\/(\d+)$/))) return m[1] / m[2]; return parseFloat(s); };
 
 /* ---- drawing ---- */
-function size() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+function size() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; if (r.width < 1 || r.height < 1) return; cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
 const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 const css = v => ({ '--ink': dark() ? '#eaf6ef' : '#0b0f0d', '--line': dark() ? 'rgba(234,246,239,.16)' : 'rgba(11,15,13,.13)' })[v];
 new MutationObserver(() => draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 function draw(fast) { size(); view === 'model' ? drawModel(fast) : drawLayer(); }
 function drawModel(fast) {
-  const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
+  const W = cv.width, H = cv.height; if (!W || !H) return; ctx.clearRect(0, 0, W, H);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   const b = placed ? PS.bounds(placed) : [0, 0, 0, 256, 256, 0];
   const BD = PR().bed, mx = placed ? (b[0] + b[3]) / 2 : BD[0] / 2, my = placed ? (b[1] + b[4]) / 2 : BD[1] / 2, mz = placed ? b[5] / 2 : 0;
@@ -265,7 +323,7 @@ function drawModel(fast) {
 }
 const COL = { outer: '#e0457b', inner: '#00a86b', solid: null, sparse: '#9aa59f', brim: '#c9a227' };
 function drawLayer() {
-  const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H); if (!result) return;
+  const W = cv.width, H = cv.height; if (!W || !H) return; ctx.clearRect(0, 0, W, H); if (!result) return;
   const i = +$('lsl').value, b = result.bounds, pad = 6, sc = Math.min(W / (b[3] - b[0] + 2 * pad), H / (b[4] - b[1] + 2 * pad));
   const ox = W / 2 - (b[0] + b[3]) / 2 * sc, oy = H / 2 + (b[1] + b[4]) / 2 * sc, S = PS.SC;
   const path = (q, col, lw) => { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); q.p.forEach((v, j) => { const x = ox + v.X / S * sc, y = oy - v.Y / S * sc; j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (q.c) ctx.closePath(); ctx.stroke(); };
@@ -322,19 +380,21 @@ $('rZ').onclick = () => { base = PS.rotate(base, 'z', 90); place(); };
 /* ---- slicing ---- */
 function thumb() {
   const c = document.createElement('canvas'); c.width = c.height = 144; const keep = [cv.width, cv.height];
+  if (cv.getBoundingClientRect().width < 1) { cv.width = cv.height = 432; }
   const g = c.getContext('2d'); const v = view; view = 'model'; drawModel(); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 144, 144);
   const s = Math.min(144 / cv.width, 144 / cv.height) * 1.25; g.drawImage(cv, (144 - cv.width * s) / 2, (144 - cv.height * s) / 2, cv.width * s, cv.height * s);
   view = v; draw(); return c.toDataURL('image/png').split(',')[1];
 }
-$('slice').onclick = async () => {
-  if (!placed) return; const btn = $('slice'); btn.disabled = true; $('bar').hidden = false; $('stats').hidden = true;
+$('slice').onclick = () => sliceNow();
+async function sliceNow(onProg) {
+  if (!placed) return null; const btn = $('slice'); btn.disabled = true; $('bar').hidden = false; $('stats').hidden = true;
   const bar = $('bar').firstElementChild, mat = $('mat').value, tb = +$('tb').value;
   const cfg = { printer: $('printer').value, lh: +$('lh').value, first: Math.max(.2, +$('lh').value), walls: +$('walls').value, top: tb, bottom: tb, infill: +$('infill').value / 100,
     pattern: $('pat').value, speed: +$('spd').value, nozzle: +$('noz').value, bed: +$('bedt').value, brim: +$('brim').value,
     pla: mat !== 'petg', fan: mat === 'petg' ? 40 : 100, maxvol: mat === 'petg' ? 12 : 21 };
   try {
     const t0 = performance.now();
-    result = await PS.slice(placed, cfg, (p, m) => { bar.style.width = (p * 100).toFixed(0) + '%'; $('mOut').textContent = m + '…'; });
+    result = await PS.slice(placed, cfg, (p, m) => { bar.style.width = (p * 100).toFixed(0) + '%'; $('mOut').textContent = m + '…'; onProg && onProg(p); });
     await new Promise(r => setTimeout(r, 0));
     const g = PS.gcode(result, { thumb: thumb() }); gtext = g.text;
     bar.style.width = '100%';
@@ -344,9 +404,10 @@ $('slice').onclick = async () => {
       .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
     $('lsl').max = result.layers.length - 1; $('lsl').value = Math.min(result.layers.length - 1, Math.round(result.layers.length * .3));
     printerLink(); $('vLayers').disabled = false; $('save').disabled = !dl; $('copy').disabled = false; setView('layers');
-  } catch (err) { $('mOut').textContent = 'Slicing failed: ' + err.message; result = null; }
+    return g;
+  } catch (err) { $('mOut').textContent = 'Slicing failed: ' + err.message; result = null; return null; }
   finally { btn.disabled = false; setTimeout(() => { $('bar').hidden = true; bar.style.width = '0'; }, 600); }
-};
+}
 const fname = () => (name.replace(/[^A-Za-z0-9 _.-]+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'model') + '_' + { cc: 'CC', n4max: 'N4Max', n3pro: 'N3Pro' }[$('printer').value];
 const serverSave = async (data, fn) => {
   try { const j = await (await fetch('/api/keep', { method: 'POST', headers: { 'X-Name': fn }, body: data })).json();
@@ -398,6 +459,117 @@ if (LAN) { dl = { lan: true }; } else (async () => {
 })();
 
 printerLink();
+/* ---- kids: Find (Printables) and My prints (library on the TrueNAS) ---- */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const enc = encodeURIComponent;
+const getJ = async (u, o) => { try { const r = await fetch(u, o); return await r.json(); } catch (e) { return { ok: false, message: 'Could not reach the Pocket Slicer server.' }; } };
+let loadLib = async () => {};
+function show(v) {
+  [['find', 'vFind'], ['lib', 'vLib'], ['slicer', 'vSlicer']].forEach(([k, id]) => { $(id).hidden = k !== v; });
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  if (v === 'lib') loadLib(); if (v === 'slicer') draw();
+  try { localStorage.setItem('pocketSlicer.tab', v); } catch (e) {}
+  window.scrollTo(0, 0);
+}
+if (LAN) {
+  $('tabs').hidden = false;
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => show(b.dataset.v));
+  if (!IOS) ['shAdd', 'libAdd'].forEach(id => $(id).setAttribute('accept', '.stl,.3mf,.zip'));
+  /* Find */
+  $('chips').innerHTML = ['dinosaur', 'dragon', 'fidget toy', 'robot', 'race car', 'cat', 'keychain', 'rocket', 'boat', 'puzzle', 'whistle', 'bookmark']
+    .map(c => `<button type="button" data-q="${c}">${c}</button>`).join('');
+  $('chips').onclick = e => { const b = e.target.closest('button'); if (b) { $('q').value = b.dataset.q; search(0); } };
+  let lastQ = '', nextOff = 0;
+  async function search(off) {
+    const q = $('q').value.trim(); if (!q) return;
+    if (!off) { $('results').innerHTML = ''; lastQ = q; }
+    $('fMsg').className = 'msg'; $('fMsg').textContent = 'Looking…'; $('more').hidden = true;
+    const j = await getJ('/api/search?q=' + enc(lastQ) + '&offset=' + off);
+    if (!j.ok) { $('fMsg').className = 'msg err'; $('fMsg').textContent = j.message; return; }
+    $('results').insertAdjacentHTML('beforeend', j.items.map(m => `<button class="card" data-id="${esc(m.id)}">${m.image ? `<img loading="lazy" src="${esc(m.image)}" alt="">` : '<span class="ph"></span>'}<span class="t">${esc(m.name)}<small>by ${esc(m.author)} · ${esc(m.likes)} likes</small></span></button>`).join(''));
+    const n = $('results').children.length;
+    $('fMsg').textContent = n ? '' : 'Nothing found. Try another word.';
+    nextOff = j.next; $('more').hidden = !(j.items.length && j.next < j.total);
+  }
+  $('sForm').onsubmit = e => { e.preventDefault(); $('q').blur(); search(0); };
+  $('more').onclick = () => search(nextOff);
+  let sheetModel = null;
+  $('results').onclick = async e => {
+    const c = e.target.closest('.card'); if (!c) return;
+    sheetModel = { id: c.dataset.id, name: c.querySelector('.t').firstChild.textContent };
+    $('shImg').src = c.querySelector('img') ? c.querySelector('img').src : ''; $('shName').textContent = sheetModel.name; $('shBy').textContent = '';
+    $('shFiles').innerHTML = ''; $('shMsg').textContent = ''; $('shGet').removeAttribute('href'); $('sheet').hidden = false;
+    const j = await getJ('/api/model?id=' + enc(sheetModel.id));
+    if (!j.ok) { $('shMsg').className = 'msg err'; $('shMsg').textContent = j.message; return; }
+    sheetModel.name = j.name; $('shName').textContent = j.name; $('shGet').href = j.url;
+    $('shBy').textContent = 'by ' + j.author + (j.license ? ' · ' + j.license : '');
+    $('shFiles').innerHTML = j.files.length ? j.files.map(f => `<li>${esc(f.name)}</li>`).join('') : '<li>No STL files listed. The zip may still have some.</li>';
+  };
+  $('shClose').onclick = () => { $('sheet').hidden = true; };
+  $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').hidden = true; };
+  async function addFile(file, msgEl, pid, title) {
+    if (!file) return null;
+    msgEl.className = 'msg'; msgEl.textContent = 'Adding ' + file.name + '…';
+    const j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(file.name), 'X-Printables': pid || '', 'X-Title': enc(title || '') }, body: file });
+    if (!j.ok) { msgEl.className = 'msg err'; msgEl.textContent = j.message; return null; }
+    msgEl.textContent = `Added ${j.files.length} file${j.files.length > 1 ? 's' : ''} to My prints.`;
+    return j;
+  }
+  $('shAdd').onchange = async e => {
+    const j = await addFile(e.target.files[0], $('shMsg'), sheetModel && sheetModel.id, sheetModel && sheetModel.name); e.target.value = '';
+    if (j) setTimeout(() => { $('sheet').hidden = true; show('lib'); }, 900);
+  };
+  $('libAdd').onchange = async e => { const j = await addFile(e.target.files[0], $('lMsg')); e.target.value = ''; if (j) loadLib(); };
+  /* My prints */
+  let libItems = [];
+  loadLib = async function () {
+    const j = await getJ('/api/library');
+    if (!j.ok) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; return; }
+    libItems = j.items; $('libEmpty').hidden = !!libItems.length;
+    $('libGrid').innerHTML = libItems.map(m => `<article class="card lc">${m.thumb ? `<img loading="lazy" src="/library/${enc(m.id)}/${enc(m.thumb)}" alt="">` : '<span class="ph"></span>'}
+      <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}
+      ${m.files.map(f => { const s = f.sliced.cc; return `<div class="frow" data-mid="${esc(m.id)}" data-f="${esc(f.name)}">
+        ${m.files.length > 1 ? `<span class="fn">${esc(f.name)}</span>` : ''}
+        ${s ? `<span class="badge ready">Ready to print · ${esc(PS.fmtTime(s.time).replace(/ \d+s$/, ''))}</span>` : '<span class="badge todo">Needs slicing</span>'}
+        <div class="acts">${s ? '<button class="go" data-a="print">Print it!</button>' : '<button class="go" data-a="slice">Slice it</button>'}${s ? '<button data-a="slice">Slice again</button>' : ''}<button data-a="open">Open in slicer</button></div>
+        <p class="msg" role="status"></p></div>`; }).join('')}</div></article>`).join('');
+  };
+  async function loadInto(mid, f) {
+    const r = await fetch(`/library/${enc(mid)}/${enc(f)}`); if (!r.ok) throw new Error('The file is missing.');
+    $('printer').value = 'cc'; printerUI(); setBase(PS.parseSTL(await r.arrayBuffer()), f.replace(/\.stl$/i, ''));
+  }
+  $('libGrid').onclick = async e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const row = b.closest('.frow'), mid = row.dataset.mid, f = row.dataset.f, m = row.querySelector('.msg'), item = libItems.find(x => x.id === mid);
+    const say = (t, bad) => { m.className = 'msg' + (bad ? ' err' : ''); m.textContent = t; };
+    row.querySelectorAll('button').forEach(x => x.disabled = true);
+    try {
+      if (b.dataset.a === 'open') { await loadInto(mid, f); show('slicer'); return; }
+      if (b.dataset.a === 'print') {
+        say('Sending it to the Centauri Carbon…');
+        const j = await getJ('/api/library/print', { method: 'POST', headers: { 'X-Id': mid, 'X-File': enc(f), 'X-Printer-Ip': ips.cc || '' }, body: '' });
+        say(j.message, !j.ok); return;
+      }
+      say('Getting the model…'); await loadInto(mid, f);
+      if ($('slice').disabled) { say('Too big for the printer. Ask a grown-up to shrink it in the Slicer tab.', true); return; }
+      const g = await sliceNow(p => say('Slicing… ' + Math.round(p * 100) + '%'));
+      if (!g) { say($('mOut').textContent, true); return; }
+      say('Saving…');
+      const info = { time: g.time, grams: g.grams, layers: g.layers, settings: `${$('lh').value} mm layers, ${$('infill').value}% infill, ${$('mat').selectedOptions[0].text}` };
+      const j = await getJ('/api/library/gcode', { method: 'POST', headers: { 'X-Id': mid, 'X-File': enc(f), 'X-Printer': 'cc', 'X-Info': enc(JSON.stringify(info)) }, body: gtext });
+      if (!j.ok) { say(j.message, true); return; }
+      if (item && !item.thumb) {
+        const bin = atob(thumb()), arr = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+        await getJ('/api/library/thumb', { method: 'POST', headers: { 'X-Id': mid }, body: arr });
+      }
+      await loadLib();
+    } catch (err) { say(err.message, true); }
+    finally { row.querySelectorAll('button').forEach(x => x.disabled = false); }
+  };
+  let startTab = 'lib'; try { startTab = localStorage.getItem('pocketSlicer.tab') || 'lib'; } catch (e) {}
+  setTimeout(() => show(startTab), 0);
+}
+
 /* start with the spacer from the bunk-bed job */
 $('gMake').click();
 }
