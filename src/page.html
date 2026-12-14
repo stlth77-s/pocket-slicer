@@ -101,8 +101,9 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 </div></section>
 
 <section id="vLib" class="kid" hidden aria-label="My prints"><div class="wrap">
-  <div class="libhead"><h2>My prints</h2><div class="acts"><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
+  <div class="libhead"><h2>My prints</h2><div class="acts"><button class="go" id="mkOpen">Make from photos</button><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
   <p class="msg" id="lMsg" role="status"></p>
+  <div class="qbox" id="mkBox" hidden></div>
   <div class="qbox" id="qBox" hidden></div>
   <div class="grid lib" id="libGrid"></div>
   <p id="libEmpty" hidden>Nothing here yet. Tap <b>Find</b>, pick something fun, and add it.</p>
@@ -116,6 +117,27 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
   <div class="acts"><a class="btn go" id="shGet" target="_blank" rel="noopener">Get it on Printables</a><label class="btn">Add the file I downloaded<input type="file" id="shAdd" class="vh"></label></div>
   <p class="msg" id="shMsg" role="status"></p>
   <details><summary>Files in this model</summary><ul id="shFiles"></ul></details>
+</div></div>
+
+<div id="mkSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="mkH"><div class="sheetIn">
+  <button class="x" id="mkClose">Close</button>
+  <h2 id="mkH">Make a model from photos</h2>
+  <label>What is it?<input id="mkTitle" type="text" placeholder="My toy dinosaur" autocomplete="off" style="width:100%;min-height:48px;border:2px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:17px"></label>
+  <div class="prow" id="mkAI">
+    <h3 style="margin:0">One photo (AI)</h3>
+    <p class="hint">Fast, about 1 to 3 minutes. One object on a plain background works best. Uses the family Meshy account.</p>
+    <div class="acts"><label class="btn go">Take or pick a photo<input type="file" id="mkPhoto" class="vh" accept="image/*" capture="environment"></label></div>
+  </div>
+  <p class="hint" id="mkAIoff" hidden>One-photo models need a Meshy account. A grown-up can add it in Settings.</p>
+  <div class="prow" id="mkScan">
+    <h3 style="margin:0">Scan (many photos or a video)</h3>
+    <ol class="steps hint"><li>Put the object on a table with some pattern around it (a newspaper is great).</li><li>Walk slowly all the way around: 30 to 60 photos, or a slow video.</li><li>Keep the whole object in the middle of every shot. Shiny or see-through things don't scan well.</li></ol>
+    <label class="tog">How tall is it?<input id="mkHeight" type="number" min="1" max="30" step="0.5" value="6" style="width:5em;min-height:44px;border:2px solid var(--line);border-radius:10px;padding:0 8px;background:var(--bg)"> cm</label>
+    <div class="acts"><label class="btn go">Pick photos or a video<input type="file" id="mkFiles" class="vh" accept="image/*,video/*" multiple></label></div>
+    <p class="hint">Scans run on the home server and take about 20 to 60 minutes. You can close the app; it shows up in My prints when it's done.</p>
+  </div>
+  <p class="hint" id="mkScanOff" hidden>The scanner app is not running on the home server, so scans can't start yet.</p>
+  <p class="msg" id="mkMsg" role="status"></p>
 </div></div>
 
 <div id="spSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="spName"><div class="sheetIn">
@@ -157,6 +179,11 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
     <p class="hint">Printables results are hidden when the name or summary has any of these words. Adult-flagged and paid models are always hidden.</p>
     <textarea id="blocked" aria-label="Blocked words, one per line"></textarea>
     <button id="blkReset">Reset to the standard list</button>
+    <h3>Make from photos</h3>
+    <p class="hint" id="scanStat"></p>
+    <label>Meshy API key (for one-photo models)<input class="ip" id="meshyKey" type="password" autocomplete="off" placeholder="msy_..."></label>
+    <p class="hint">Get a key at meshy.ai under API. Each model uses Meshy credits. Leave empty to keep the saved key; type a single dash (-) to remove it.</p>
+    <label class="tog"><input type="checkbox" id="aiKids">Kids can make one-photo models too</label>
     <h3>Printers</h3>
     <label>Centauri Carbon address<input class="ip" id="ipCC" inputmode="url" placeholder="192.168.1.90"></label>
     <label>Neptune 4 Max address<input class="ip" id="ipN4" inputmode="url" placeholder="192.168.1.145"></label>
@@ -749,6 +776,9 @@ if (LAN) {
     drawPeople(j.me);
     $('blocked').value = (j.blocked || []).join('\n'); $('blocked').dataset.def = (j.default_blocked || []).join('\n');
     $('ipCC').value = j.printers.cc || ''; $('ipN4').value = j.printers.n4max || '';
+    $('meshyKey').value = ''; $('meshyKey').placeholder = j.meshy_set ? 'Saved (type a new key to replace it)' : 'msy_...';
+    $('aiKids').checked = !!j.ai_kids;
+    $('scanStat').textContent = j.scanner ? 'Scanner app: running.' : 'Scanner app: not running. See the README for the second TrueNAS app.';
   }
   function drawPeople(me) {
     $('people').innerHTML = draft.map((u, i) => `<div class="prow" data-i="${i}">
@@ -772,7 +802,7 @@ if (LAN) {
   $('setSave').onclick = async () => {
     const say = (t, bad) => { $('setMsg').className = 'msg' + (bad ? ' err' : ''); $('setMsg').textContent = t; };
     say('Saving…');
-    const j = await postJ('/api/settings', { users: draft, blocked: $('blocked').value.split(/[\n,]+/), printers: { cc: $('ipCC').value.trim(), n4max: $('ipN4').value.trim() } });
+    const j = await postJ('/api/settings', { users: draft, blocked: $('blocked').value.split(/[\n,]+/), printers: { cc: $('ipCC').value.trim(), n4max: $('ipN4').value.trim() }, meshy_key: $('meshyKey').value, ai_kids: $('aiKids').checked });
     if (!j.ok) { say(j.message, true); return; }
     say('Saved.'); await loadMe(); openSettings(); say('Saved.');
   };
@@ -816,6 +846,65 @@ if (LAN) {
     if (x) j = await postJ('/api/queue/cancel', { id: x.dataset.cancel });
     if (m) j = await postJ('/api/queue/move', { id: m.dataset.id, dir: m.dataset.mv });
     if (j && j.ok) drawQueue(j); else if (j) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; }
+  };
+  /* ---- make from photos ---- */
+  let mkState = { ai: false, scanner: false };
+  const mkSay = (t, bad) => { $('mkMsg').className = 'msg' + (bad ? ' err' : ''); $('mkMsg').textContent = t; };
+  async function loadMake() {
+    const j = await getJ('/api/make'); if (!j.ok) return;
+    mkState = j;
+    const live = j.jobs.filter(x => x.status !== 'done' && x.status !== 'failed' || Date.now() / 1000 - x.created < 1800);
+    $('mkBox').innerHTML = live.length ? '<h3>Making from photos</h3><ol>' + live.map(x => `<li><b>${esc(x.title)}</b> for ${esc(x.uname)}: ${
+      x.status === 'done' ? 'ready below' : x.status === 'failed' ? `<span class="err">${esc(x.msg)}</span>` : esc(x.msg || 'Working') + (x.kind === 'ai' && x.progress ? ` (${x.progress}%)` : '')}</li>`).join('') + '</ol>' : '';
+    $('mkBox').hidden = !live.length;
+    if (j.jobs.some(x => x.status === 'done' && x.lib && !libItems.find(m => m.id === x.lib))) loadLib();
+  }
+  const oldLoadQueue = loadQueue; loadQueue = async () => { await Promise.all([oldLoadQueue(), loadMake()]); };
+  $('mkOpen').onclick = async () => {
+    mkSay(''); $('mkSheet').hidden = false; await loadMake();
+    $('mkAI').hidden = !mkState.ai; $('mkAIoff').hidden = mkState.ai;
+    $('mkScan').hidden = !mkState.scanner; $('mkScanOff').hidden = mkState.scanner;
+  };
+  $('mkClose').onclick = () => { $('mkSheet').hidden = true; };
+  $('mkSheet').onclick = e => { if (e.target === $('mkSheet')) $('mkSheet').hidden = true; };
+  async function shrink(file, max) {   /* resize in the phone so uploads are quick; keeps photos upright */
+    let src;
+    try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) { src = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); }); }
+    const w = src.width, h = src.height, s = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.round(w * s); c.height = Math.round(h * s); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, 'image/jpeg', .9));
+  }
+  const title = () => $('mkTitle').value.trim() || 'My model';
+  $('mkPhoto').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    mkSay('Getting the photo ready…');
+    try {
+      const img = await shrink(f, 1536);
+      mkSay('Sending it…');
+      const j = await getJ('/api/make/ai', { method: 'POST', headers: { 'X-Title': enc(title()) }, body: img });
+      if (!j.ok) { mkSay(j.message, true); return; }
+      mkSay('Started! It shows up in My prints in a few minutes.'); setTimeout(() => { $('mkSheet').hidden = true; loadMake(); }, 1200);
+    } catch (err) { mkSay('That photo could not be read. Try another one.', true); }
+  };
+  $('mkFiles').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+    const vids = files.filter(f => f.type.startsWith('video/')), pics = files.filter(f => !f.type.startsWith('video/'));
+    if (!vids.length && pics.length < 15) { mkSay(`Only ${pics.length} photo${pics.length === 1 ? '' : 's'}. Take at least 20, all the way around.`, true); return; }
+    const j = await postJ('/api/make/scan', { title: title(), height: (+$('mkHeight').value || 6) * 10 });
+    if (!j.ok) { mkSay(j.message, true); return; }
+    let k = 0;
+    for (const f of files) {
+      k++; mkSay(`Uploading ${k} of ${files.length}…`);
+      const isVid = f.type.startsWith('video/');
+      const body = isVid ? f : await shrink(f, 2000).catch(() => f);
+      const name = isVid ? (f.name || `video${k}.mp4`) : `photo${String(k).padStart(3, '0')}.jpg`;
+      const r = await getJ(`/api/make/scan/file?id=${enc(j.id)}&name=${enc(name)}`, { method: 'POST', body });
+      if (!r.ok) { mkSay(r.message, true); return; }
+    }
+    const g = await postJ('/api/make/scan/go', { id: j.id });
+    if (!g.ok) { mkSay(g.message, true); return; }
+    mkSay('Scan started! It shows up in My prints when it is done.'); setTimeout(() => { $('mkSheet').hidden = true; loadMake(); }, 1500);
   };
   loadMe();
   let startTab = 'lib'; try { startTab = localStorage.getItem('pocketSlicer.tab') || 'lib'; } catch (e) {}

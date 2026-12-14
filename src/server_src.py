@@ -8,7 +8,7 @@ Also sends to a Neptune 4 series printer through its Moonraker API.
 
 Standard library only. Run:  python3 pocket_slicer.py --port 8765 --printer 192.168.1.50
 """
-import argparse, base64, io, xml.etree.ElementTree as ET, zipfile, urllib.parse, urllib.request, hashlib, http.client, ipaddress, json, os, plistlib, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
+import argparse, base64, io, math, xml.etree.ElementTree as ET, zipfile, urllib.parse, urllib.request, hashlib, http.client, ipaddress, json, os, plistlib, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE_B64 = "__PAGE__"
@@ -970,7 +970,8 @@ def settings_view(admin):
     v = {"ok": True, "setup": not any(u.get("admin") for u in SET["users"]), "users": public_users(),
          "printers": {p: printer_ip(p) for p in ("cc", "n4max")}}
     if admin:
-        v.update(blocked=SET.get("blocked") or [], default_blocked=DEFAULT_BLOCKED, me=admin["id"])
+        v.update(blocked=SET.get("blocked") or [], default_blocked=DEFAULT_BLOCKED, me=admin["id"],
+                 meshy_set=bool(SET.get("meshy_key")), ai_kids=bool(SET.get("ai_kids")), scanner=scanner_alive())
     return v
 
 
@@ -1001,6 +1002,14 @@ def settings_update(admin, body):
             SET["users"] = users
         if "blocked" in body:
             SET["blocked"] = [str(w).strip()[:40] for w in body["blocked"] if str(w).strip()][:300]
+        if "meshy_key" in body and body["meshy_key"] is not None:
+            k = str(body["meshy_key"]).strip()
+            if k == "-":
+                SET.pop("meshy_key", None)
+            elif k:
+                SET["meshy_key"] = k[:200]
+        if "ai_kids" in body:
+            SET["ai_kids"] = bool(body["ai_kids"])
         if "printers" in body:
             pr = {}
             for k in ("cc", "n4max"):
@@ -1189,6 +1198,366 @@ def lib_delete(mid):
         shutil.rmtree(d)
     return {"ok": True}
 
+# ---------------------------------------------------------------- scans: PLY reading and cleanup (pure Python, no numpy on the server)
+PLY_T = {"char": "b", "int8": "b", "uchar": "B", "uint8": "B", "short": "h", "int16": "h", "ushort": "H", "uint16": "H",
+         "int": "i", "int32": "i", "uint": "I", "uint32": "I", "float": "f", "float32": "f", "double": "d", "float64": "d"}
+
+
+def read_ply(data):
+    """Vertices [(x,y,z)] and triangles [(a,b,c)] from an ASCII or binary PLY."""
+    end = data.find(b"end_header")
+    if not data.startswith(b"ply") or end < 0:
+        raise PrinterError("Not a PLY file.")
+    head = data[:end].decode(errors="replace").splitlines()
+    body = data[data.index(b"\n", end) + 1:]
+    fmt, elems = "ascii", []
+    for line in head:
+        w = line.split()
+        if not w:
+            continue
+        if w[0] == "format":
+            fmt = w[1]
+        elif w[0] == "element":
+            elems.append([w[1], int(w[2]), []])
+        elif w[0] == "property" and elems:
+            elems[-1][2].append(("list", w[2], w[3], w[4]) if w[1] == "list" else ("one", w[1], w[2]))
+    verts, faces = [], []
+    if fmt == "ascii":
+        toks = body.split()
+        k = 0
+        for name, n, props in elems:
+            for _ in range(n):
+                vals = {}
+                for p in props:
+                    if p[0] == "list":
+                        c = int(toks[k]); k += 1
+                        vals[p[3]] = [int(float(t)) for t in toks[k:k + c]]; k += c
+                    else:
+                        vals[p[2]] = float(toks[k]); k += 1
+                if name == "vertex":
+                    verts.append((vals["x"], vals["y"], vals["z"]))
+                elif name == "face":
+                    faces.append(vals.get("vertex_indices") or vals.get("vertex_index") or [])
+    else:
+        e = "<" if "little" in fmt else ">"
+        off = 0
+        for name, n, props in elems:
+            if all(p[0] == "one" for p in props):
+                rec = struct.Struct(e + "".join(PLY_T[p[1]] for p in props))
+                names = [p[2] for p in props]
+                if name == "vertex":
+                    ix, iy, iz = names.index("x"), names.index("y"), names.index("z")
+                    for t in rec.iter_unpack(body[off:off + rec.size * n]):
+                        verts.append((t[ix], t[iy], t[iz]))
+                off += rec.size * n
+                continue
+            for _ in range(n):
+                vals = {}
+                for p in props:
+                    if p[0] == "list":
+                        cs = struct.calcsize(PLY_T[p[1]]); c = struct.unpack_from(e + PLY_T[p[1]], body, off)[0]; off += cs
+                        isz = struct.calcsize(PLY_T[p[2]])
+                        vals[p[3]] = list(struct.unpack_from(e + PLY_T[p[2]] * c, body, off)); off += isz * c
+                    else:
+                        vals[p[2]] = struct.unpack_from(e + PLY_T[p[1]], body, off)[0]; off += struct.calcsize(PLY_T[p[1]])
+                if name == "vertex":
+                    verts.append((vals["x"], vals["y"], vals["z"]))
+                elif name == "face":
+                    faces.append(vals.get("vertex_indices") or vals.get("vertex_index") or [])
+    tris = []
+    for f in faces:
+        for i in range(1, len(f) - 1):
+            tris.append((f[0], f[i], f[i + 1]))
+    return verts, tris
+
+
+def read_obj(data):
+    verts, tris = [], []
+    for line in data.decode(errors="replace").splitlines():
+        if line.startswith("v "):
+            p = line.split(); verts.append((float(p[1]), float(p[2]), float(p[3])))
+        elif line.startswith("f "):
+            ix = [int(t.split("/")[0]) for t in line.split()[1:]]
+            ix = [i - 1 if i > 0 else len(verts) + i for i in ix]
+            for i in range(1, len(ix) - 1):
+                tris.append((ix[0], ix[i], ix[i + 1]))
+    return verts, tris
+
+
+def _sub(a, b): return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+def _cross(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+def _dot(a, b): return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+def _norm(a):
+    l = math.sqrt(_dot(a, a)) or 1.0
+    return (a[0] / l, a[1] / l, a[2] / l)
+
+
+def find_floor(verts, rng):
+    """RANSAC: the biggest flat plane in the scan is the table or floor. Returns (normal, d, tolerance)."""
+    import random
+    sample = rng.sample(verts, min(4000, len(verts)))
+    xs = [v[0] for v in sample]; ys = [v[1] for v in sample]; zs = [v[2] for v in sample]
+    size = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)) or 1.0
+    tol = size * 0.012
+    best, bn, bd = -1, None, 0.0
+    for _ in range(300):
+        a, b, c = rng.sample(sample, 3)
+        n = _cross(_sub(b, a), _sub(c, a))
+        if _dot(n, n) < 1e-18:
+            continue
+        n = _norm(n); d = -_dot(n, a)
+        cnt = sum(1 for v in sample if abs(_dot(n, v) + d) < tol)
+        if cnt > best:
+            best, bn, bd = cnt, n, d
+    if bn is None or best < len(sample) * 0.15:
+        return None
+    return bn, bd, tol
+
+
+def clean_scan(verts, tris, height_mm=60.0, max_tris=150000, seed=1):
+    """Stand the object on its base, cut away the table and background, scale it, and simplify it."""
+    import random
+    rng = random.Random(seed)
+    if len(tris) < 20:
+        raise PrinterError("The scan did not make a solid shape. Try again with more photos.")
+    fl = find_floor(verts, rng)
+    if fl:
+        n, d, tol = fl
+        # the object is on the side of the plane that holds most of what isn't the plane
+        above = sum(1 for v in verts if _dot(n, v) + d > tol * 2); below = sum(1 for v in verts if _dot(n, v) + d < -tol * 2)
+        if below > above:
+            n, d = (-n[0], -n[1], -n[2]), -d
+        h = [(_dot(n, v) + d) for v in verts]
+        keep_v = [hh > tol * 1.5 for hh in h]
+        tris = [t for t in tris if keep_v[t[0]] and keep_v[t[1]] and keep_v[t[2]]]
+    else:
+        n, h = (0.0, 0.0, 1.0), [v[2] for v in verts]
+    # keep the largest connected piece (drops background walls, other objects and specks)
+    parent = list(range(len(verts)))
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]; i = parent[i]
+        return i
+    for a, b, c in tris:
+        ra, rb, rc = root(a), root(b), root(c)
+        if ra != rb: parent[ra] = rb
+        rb = root(b)
+        if rb != rc: parent[root(c)] = rb
+    count = {}
+    for t in tris:
+        r = root(t[0]); count[r] = count.get(r, 0) + 1
+    if not count:
+        raise PrinterError("Nothing was left after removing the table. Keep the object in the middle of every photo.")
+    big = max(count, key=count.get)
+    tris = [t for t in tris if root(t[0]) == big]
+    # rotate so the floor normal points up (+Z), floor at z=0
+    up = _norm(n)
+    ax = _norm(_cross(up, (1.0, 0.0, 0.0)) if abs(up[0]) < .9 else _cross(up, (0.0, 1.0, 0.0)))
+    ay = _cross(up, ax)
+    used = sorted({i for t in tris for i in t})
+    pts = {i: (_dot(verts[i], ax), _dot(verts[i], ay), h[i] if fl else verts[i][2]) for i in used}
+    zmin = min(p[2] for p in pts.values())          # sit on the bed even though the cut took a sliver off the bottom
+    zs = [p[2] - zmin for p in pts.values()]
+    tall = max(zs) or 1.0
+    s = float(height_mm) / tall
+    cx = (min(p[0] for p in pts.values()) + max(p[0] for p in pts.values())) / 2
+    cy = (min(p[1] for p in pts.values()) + max(p[1] for p in pts.values())) / 2
+    pts = {i: ((p[0] - cx) * s, (p[1] - cy) * s, (p[2] - zmin) * s) for i, p in pts.items()}
+    # simplify by merging vertices on a grid until under max_tris
+    cell = 0.0
+    while len(tris) > max_tris:
+        cell = cell * 1.5 if cell else height_mm / 400.0
+        key = {i: (round(p[0] / cell), round(p[1] / cell), round(p[2] / cell)) for i, p in pts.items()}
+        rep = {}
+        for i, k in key.items():
+            rep.setdefault(k, i)
+        m = {i: rep[k] for i, k in key.items()}
+        seen, nt = set(), []
+        for a, b, c in tris:
+            a, b, c = m[a], m[b], m[c]
+            if a != b and b != c and a != c:
+                k = tuple(sorted((a, b, c)))
+                if k not in seen:
+                    seen.add(k); nt.append((a, b, c))
+        tris = nt
+    out = bytearray(84); struct.pack_into("<I", out, 80, len(tris))
+    for a, b, c in tris:
+        out += struct.pack("<12fH", 0, 0, 0, *pts[a], *pts[b], *pts[c], 0)
+    return bytes(out), len(tris)
+
+
+# ---------------------------------------------------------------- make a model from photos: one photo with Meshy AI, or a scan on the scanner app
+MESHY_API = os.environ.get("MESHY_API", "https://api.meshy.ai")
+MAKE = {"jobs": []}
+make_lock = threading.RLock()
+
+
+def make_save():
+    with make_lock:
+        MAKE["jobs"] = MAKE["jobs"][-30:]
+        save_json(cfg_path("scans/make.json"), MAKE)
+
+
+def make_load():
+    try:
+        with open(cfg_path("scans/make.json")) as f:
+            MAKE.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+
+
+def make_job(kind, uid, title, **kw):
+    u = user(uid) if uid else None
+    j = {"id": uuid.uuid4().hex[:10], "kind": kind, "user": uid or "", "uname": (u or {}).get("name") or "Someone",
+         "title": (title or "My model").strip()[:60], "status": "working", "msg": "", "progress": 0, "created": time.time()}
+    j.update(kw)
+    with make_lock:
+        MAKE["jobs"].append(j); make_save()
+    return j
+
+
+def make_set(j, **kw):
+    with make_lock:
+        j.update(kw); make_save()
+
+
+def scanner_alive():
+    try:
+        return time.time() - os.path.getmtime(cfg_path("scans/.alive")) < 150
+    except OSError:
+        return False
+
+
+def make_view(uid, token):
+    admin = admin_of(token)
+    ai_ok = bool(SET.get("meshy_key")) and (bool(admin) or bool(SET.get("ai_kids")))
+    with make_lock:
+        jobs = [{k: j.get(k) for k in ("id", "kind", "uname", "user", "title", "status", "msg", "progress", "created", "lib")}
+                for j in MAKE["jobs"][-10:]][::-1]
+    return {"ok": True, "ai": ai_ok, "ai_set": bool(SET.get("meshy_key")), "scanner": scanner_alive(), "jobs": jobs}
+
+
+def meshy(method, path, body=None):
+    req = urllib.request.Request(MESHY_API + path, json.dumps(body).encode() if body is not None else None, method=method,
+                                 headers={"Authorization": "Bearer " + SET.get("meshy_key", ""), "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            j = json.loads(e.read() or b"{}")
+        except ValueError:
+            j = {}
+        return e.code, j
+
+
+def ai_run(j, image):
+    try:
+        uri = "data:image/jpeg;base64," + base64.b64encode(image).decode()
+        body = {"image_url": uri, "should_texture": False, "target_formats": ["stl"], "moderation": True}
+        code, r = meshy("POST", "/openapi/v2/image-to-3d", body)
+        v2 = code < 300
+        if not v2:
+            code, r = meshy("POST", "/openapi/v1/image-to-3d", body)
+        if code >= 300:
+            msg = {401: "The Meshy key is not right. A grown-up can fix it in Settings.", 402: "The Meshy account is out of credits.",
+                   429: "Meshy is busy. Try again in a minute."}.get(code) or (r.get("message") or f"Meshy refused it (HTTP {code}).")
+            return make_set(j, status="failed", msg=msg)
+        tid = r.get("id") or r.get("result")
+        make_set(j, msg="Meshy is building the model", task=tid)
+        end = time.time() + 20 * 60
+        while time.time() < end:
+            time.sleep(6)
+            code, t = meshy("GET", f"/openapi/v2/tasks/{tid}" if v2 else f"/openapi/v1/image-to-3d/{tid}")
+            if code >= 300:
+                continue
+            st = t.get("status")
+            make_set(j, progress=int(t.get("progress") or 0))
+            if st == "SUCCEEDED":
+                urls = (t.get("output") or {}).get("model_urls") or t.get("model_urls") or {}
+                if not urls.get("stl"):
+                    return make_set(j, status="failed", msg="Meshy finished but sent no STL file.")
+                with urllib.request.urlopen(urls["stl"], timeout=120) as r2:
+                    stl = r2.read(200 * 1024 * 1024)
+                res = lib_add(safe_name(j["title"]) + ".stl", stl, title=j["title"])
+                return make_set(j, status="done", msg="Ready in My prints", progress=100, lib=res["id"])
+            if st in ("FAILED", "CANCELED", "EXPIRED"):
+                err = (t.get("task_error") or {}).get("message") if isinstance(t.get("task_error"), dict) else ""
+                return make_set(j, status="failed", msg="Meshy could not make it" + (f": {err}" if err else ". Try a clearer photo of one object on a plain background."))
+        make_set(j, status="failed", msg="Meshy took too long. Try again later.")
+    except Exception as e:
+        make_set(j, status="failed", msg=f"Something went wrong: {e}")
+
+
+def scan_dir(jid):
+    if not re.fullmatch(r"[0-9a-f]{10}", jid or ""):
+        raise PrinterError("Unknown scan.")
+    return cfg_path(f"scans/{jid}")
+
+
+def scan_monitor():
+    while True:
+        time.sleep(10)
+        with make_lock:
+            todo = [j for j in MAKE["jobs"] if j["kind"] == "scan" and j["status"] in ("queued", "working")]
+        for j in todo:
+            try:
+                d = scan_dir(j["id"])
+                state = open(os.path.join(d, "state")).read().strip() if os.path.exists(os.path.join(d, "state")) else ""
+                if state == "running":
+                    step = ""
+                    try:
+                        with open(os.path.join(d, "log.txt"), "rb") as f:
+                            f.seek(max(0, os.path.getsize(f.name) - 200000)); tail = f.read().decode(errors="replace")
+                        steps = re.findall(r"::group::([^\n]+)", tail)
+                        step = steps[-1].strip() if steps else ""
+                    except OSError:
+                        pass
+                    mins = int((time.time() - os.path.getmtime(os.path.join(d, "state"))) // 60)
+                    make_set(j, status="working", msg=(f"{step}, " if step else "Scanning, ") + f"{mins} min so far")
+                elif state == "failed":
+                    tail = ""
+                    try:
+                        tail = open(os.path.join(d, "log.txt"), errors="replace").read()[-4000:]
+                    except OSError:
+                        pass
+                    hint = "Not enough photos matched up. Take 30 or more, moving a little each time, with the object in the middle." \
+                        if re.search(r"(?i)no good initial image pair|not enough|0 images registered|failed to register", tail) else \
+                        "The scanner could not build it. Try again with more, sharper photos."
+                    make_set(j, status="failed", msg=hint)
+                elif state == "done":
+                    make_set(j, msg="Cleaning up the model")
+                    cands = [l.strip() for l in open(os.path.join(d, "meshes.txt")).read().splitlines() if l.strip()] if os.path.exists(os.path.join(d, "meshes.txt")) else []
+                    cands.sort(key=lambda p: (0 if "refine" in p.lower() else 1 if "mesh" in p.lower() else 2))
+                    made = None
+                    for c in cands:
+                        try:
+                            raw = open(c, "rb").read()
+                            v, t = read_obj(raw) if c.lower().endswith(".obj") else read_ply(raw)
+                            if len(t) < 50:
+                                continue
+                            stl, n = clean_scan(v, t, float(j.get("height") or 60))
+                            made = lib_add(safe_name(j["title"]) + ".stl", stl, title=j["title"])
+                            break
+                        except PrinterError as e:
+                            last = str(e)
+                        except Exception as e:
+                            last = f"{type(e).__name__}: {e}"
+                    if made:
+                        make_set(j, status="done", msg="Ready in My prints", lib=made["id"])
+                        try:
+                            for sub in ("images", "videos"):
+                                shutil.rmtree(os.path.join(d, sub), ignore_errors=True)
+                        except OSError:
+                            pass
+                    else:
+                        make_set(j, status="failed", msg="The scan finished but no usable shape came out. Try again with more photos.")
+                elif state == "" and not scanner_alive():
+                    make_set(j, status="queued", msg="Waiting for the scanner app (it is not running)")
+            except Exception as e:
+                log(f"scan monitor: {e}")
+
+
 # ---------------------------------------------------------------- web server
 class Handler(BaseHTTPRequestHandler):
     server_version = "PocketSlicer/1"
@@ -1277,6 +1646,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "message": str(e)})
         elif self.path == "/api/settings":
             self._json(settings_view(admin_of(self.headers.get("X-Token"))))
+        elif self.path == "/api/make":
+            self._json(make_view(self.headers.get("X-User"), self.headers.get("X-Token")))
         elif self.path == "/api/queue":
             self._json(q_view())
         elif self.path == "/api/library":
@@ -1340,6 +1711,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._library_post()
         if self.path.startswith(("/api/settings", "/api/login", "/api/setup", "/api/logout", "/api/queue/")):
             return self._admin_post()
+        if self.path.startswith("/api/make/"):
+            return self._make_post()
         if self.path != "/api/print":
             return self.send_error(404)
         try:
@@ -1466,6 +1839,62 @@ class Handler(BaseHTTPRequestHandler):
         except (PrinterError, ValueError) as e:
             return self._json({"ok": False, "message": str(e)})
 
+    def _make_post(self):
+        h = lambda k: urllib.parse.unquote(self.headers.get(k) or "")
+        try:
+            path = self.path.split("?")[0]
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            uid, admin = h("X-User"), admin_of(self.headers.get("X-Token"))
+            if path == "/api/make/ai":
+                if not SET.get("meshy_key"):
+                    raise PrinterError("One-photo models need a Meshy key. A grown-up can add it in Settings.")
+                if not admin and not SET.get("ai_kids"):
+                    raise PrinterError("Ask a grown-up to make this one.")
+                img = self._body(20 * 1024 * 1024)
+                if img[:3] != b"\xff\xd8\xff" and img[:8] != b"\x89PNG\r\n\x1a\n":
+                    raise PrinterError("Send a JPG or PNG photo.")
+                j = make_job("ai", uid, h("X-Title"), msg="Sending the photo to Meshy")
+                threading.Thread(target=ai_run, args=(j, img), daemon=True).start()
+                return self._json({"ok": True, "id": j["id"]})
+            if path == "/api/make/scan":
+                body = json.loads(self._body(65536) or b"{}")
+                try:
+                    height = min(300.0, max(5.0, float(body.get("height") or 60)))
+                except ValueError:
+                    height = 60.0
+                j = make_job("scan", uid, body.get("title"), status="uploading", msg="Uploading photos", height=height)
+                os.makedirs(os.path.join(scan_dir(j["id"]), "images"), exist_ok=True)
+                return self._json({"ok": True, "id": j["id"]})
+            if path == "/api/make/scan/file":
+                jid = (q.get("id") or [""])[0]
+                d = scan_dir(jid)
+                if not os.path.isdir(d):
+                    raise PrinterError("Unknown scan.")
+                name = safe_name((q.get("name") or ["photo.jpg"])[0])
+                ext = os.path.splitext(name)[1].lower()
+                sub = "videos" if ext in (".mp4", ".mov", ".m4v", ".webm", ".mkv") else "images" if ext in (".jpg", ".jpeg", ".png") else None
+                if not sub:
+                    raise PrinterError("Photos (JPG, PNG) and videos (MP4, MOV) only.")
+                data = self._body(1024 * 1024 * 1024)
+                os.makedirs(os.path.join(d, sub), exist_ok=True)
+                with open(os.path.join(d, sub, name), "wb") as f:
+                    f.write(data)
+                return self._json({"ok": True})
+            if path == "/api/make/scan/go":
+                body = json.loads(self._body(65536) or b"{}")
+                d = scan_dir(body.get("id", ""))
+                n = sum(len(os.listdir(os.path.join(d, s))) for s in ("images", "videos") if os.path.isdir(os.path.join(d, s)))
+                with make_lock:
+                    j = next((x for x in MAKE["jobs"] if x["id"] == body.get("id")), None)
+                if not j or not n:
+                    raise PrinterError("No photos arrived. Try again.")
+                open(os.path.join(d, "queued"), "w").write("1")
+                make_set(j, status="queued", msg="Waiting for the scanner" if scanner_alive() else "Waiting for the scanner app (it is not running)")
+                return self._json({"ok": True})
+            return self.send_error(404)
+        except (PrinterError, ValueError) as e:
+            return self._json({"ok": False, "message": str(e)})
+
     def log_message(self, fmt, *a):
         if "/api/" in (a[0] if a else ""):
             log(self.address_string(), fmt % a)
@@ -1489,6 +1918,8 @@ def main():
     CFG["args"] = {"cc": a.printer, "n4max": a.neptune4}
     load_settings()
     q_load()
+    make_load()
+    threading.Thread(target=scan_monitor, daemon=True).start()
     threading.Thread(target=q_worker, daemon=True).start()
     srv = DualServer(("0.0.0.0", a.port), Handler)
     srv.certs = ensure_certs(a.data_dir, a.host_ip)

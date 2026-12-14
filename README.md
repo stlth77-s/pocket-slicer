@@ -116,6 +116,36 @@ download `/ca.mobileconfig` on another device and AirDrop it to the iPhone or iP
   A print that is already running is stopped on the printer itself.
 - The queue is saved in `queue/` in the SMB folder and survives restarts and updates.
 
+## Make from photos (My prints)
+
+**One photo (AI)** sends the photo to [Meshy](https://www.meshy.ai) and adds the STL it returns (geometry only,
+moderation on). Add a Meshy API key in Settings; each model uses Meshy credits. Settings decides whether kids
+may use it or only grown-ups.
+
+**Scan** uploads 30 to 60 photos or a video to the `scans/` folder; a second TrueNAS app runs COLMAP and
+OpenMVS on the CPU (no graphics card needed), usually 20 to 60 minutes. The slicer then finds the table in
+the scan, cuts the object off it with a flat base, drops the background, scales it to the height the kid
+entered, and simplifies it so phones can slice it.
+
+Second TrueNAS app (Apps > Discover Apps > ⋮ > Install via YAML), named `pocket-scanner`:
+
+```yaml
+services:
+  pocket-scanner:
+    image: yeicor/colmap-openmvs:cpu-latest
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        curl -fsSL https://raw.githubusercontent.com/stlth77-s/pocket-slicer/main/scanner/worker.sh -o /tmp/worker.sh || cp /app/scanner/worker.sh /tmp/worker.sh
+        exec bash /tmp/worker.sh
+    volumes:
+      - /mnt/truenas/slicer/pocket-slicer:/app
+```
+
+The image is several GB. Scans run at low priority but use all CPU cores while they run.
+Settings shows whether the scanner app is running.
+
 ## Updates
 
 The app's **Check for updates** button (bottom of the page) installs a newer version from GitHub
