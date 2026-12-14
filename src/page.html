@@ -127,10 +127,21 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
 </div></section>
 
 <style>
-.how .wrap{padding-block:26px 40px}.upd{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 0 22px;margin-bottom:22px;border-bottom:1px solid var(--line);font-size:15px}.upd .msg{margin:0;width:100%}.how ol{margin:0;padding-left:1.3em;display:grid;gap:10px;max-width:70ch}
+.how .wrap{padding-block:26px 40px}#iosSetup{margin-bottom:26px;padding:16px;border-radius:14px;background:var(--card)}#iosSetup ol{margin-top:8px}#iosSetup a{color:var(--emd)}.upd{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 0 22px;margin-bottom:22px;border-bottom:1px solid var(--line);font-size:15px}.upd .msg{margin:0;width:100%}.how ol{margin:0;padding-left:1.3em;display:grid;gap:10px;max-width:70ch}
 .how p{max-width:70ch;font-size:15px}
 </style>
 <section class="how" aria-labelledby="h-how"><div class="wrap">
+  <div id="iosSetup" hidden>
+    <h2>iPhone and iPad: one-time setup</h2>
+    <p id="iosOk" hidden><b>This device trusts the slicer.</b> Add it to the Home Screen with Share → Add to Home Screen.</p>
+    <ol id="iosSteps">
+      <li>Tap <a href="/ca.mobileconfig"><b>Install the Pocket Slicer certificate</b></a>, then tap <b>Allow</b>.</li>
+      <li>Open <b>Settings</b>, tap <b>Profile Downloaded</b> near the top, then <b>Install</b> and enter the passcode.</li>
+      <li>In Settings go to <b>General → About → Certificate Trust Settings</b> and turn on <b>Pocket Slicer home network</b>.</li>
+      <li>Come back to Safari and open <b id="secUrl">https://192.168.1.27:8765</b>. There is no warning any more.</li>
+      <li>Tap <b>Share → Add to Home Screen</b>.</li>
+    </ol>
+  </div>
   <div class="upd" id="updRow" hidden><span id="ver">Version</span><button id="updBtn">Check for updates</button><span class="msg" id="updMsg" role="status"></span></div>
   <h2 id="h-how">Send it to the printer from your phone</h2>
   <ol id="lanHow" hidden>
@@ -354,13 +365,17 @@ $('sStlSave').onclick = async () => {
   if (!placed || !dl) return;
   try { await dl.save({ filename: fname() + '.stl', data: new Blob([PS.toSTL(placed)]) }); } catch (e) { if (e && e.code !== 'declined') $('mInfo').textContent = 'Could not save the STL.'; }
 };
-if (LAN && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const swOk = LAN && 'serviceWorker' in navigator && window.isSecureContext ? navigator.serviceWorker.register('/sw.js').then(() => true, () => false) : Promise.resolve(false);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 if (IOS) $('file').removeAttribute('accept');           /* iOS greys out .stl when the type is listed */
 if (LAN) {
   const um = (t, bad) => { $('updMsg').textContent = t; $('updMsg').className = 'msg' + (bad ? ' err' : ''); };
   let build = '';
-  fetch('/api/version').then(r => r.json()).then(j => { build = j.build; $('ver').textContent = 'Version ' + build; $('updRow').hidden = false; }).catch(() => {});
+  fetch('/api/version').then(r => r.json()).then(j => {
+    build = j.build; $('ver').textContent = 'Version ' + build; $('updRow').hidden = false;
+    if (IOS && j.https) { $('iosSetup').hidden = false; $('secUrl').textContent = 'https://' + location.host;
+      swOk.then(ok => { if (ok && location.protocol === 'https:') { $('iosOk').hidden = false; $('iosSteps').hidden = true; } }); }
+  }).catch(() => {});
   $('updBtn').onclick = async () => {
     $('updBtn').disabled = true; um('Checking GitHub for a new version…');
     try {

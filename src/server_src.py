@@ -8,7 +8,7 @@ Also sends to a Neptune 4 series printer through its Moonraker API.
 
 Standard library only. Run:  python3 pocket_slicer.py --port 8765 --printer 192.168.1.50
 """
-import argparse, base64, hashlib, http.client, ipaddress, json, os, re, socket, struct, sys, threading, time, uuid
+import argparse, base64, hashlib, http.client, ipaddress, json, os, plistlib, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE_B64 = "__PAGE__"
@@ -463,6 +463,109 @@ def updater(url, minutes):
 kept = {}                                                  # short-lived files for downloads: id -> (time, name, bytes)
 
 
+
+# ---------------------------------------------------------------- HTTPS (Safari on iPhone and iPad insists on it)
+def private_net(ip):
+    """The private range that holds ip: the only addresses the home CA may sign for."""
+    a = ipaddress.ip_address(ip)
+    for n in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"):
+        if a in ipaddress.ip_network(n):
+            return ipaddress.ip_network(n)
+    return ipaddress.ip_network(f"{ip}/24", strict=False)
+
+
+def ensure_certs(d, host_ip):
+    """Make a home CA (limited by name constraints to the home network) and a server certificate. Returns paths or None."""
+    if not host_ip or not private_ip(host_ip):
+        log("HTTPS off: add --host-ip with the server's address (e.g. 192.168.1.27) to turn it on.")
+        return None
+    if not shutil.which("openssl"):
+        log("HTTPS off: the openssl tool is missing in this container.")
+        return None
+    try:
+        os.makedirs(d, exist_ok=True)
+        ca_key, ca_crt, key, crt = (os.path.join(d, n) for n in ("ca.key", "ca.crt", "server.key", "server.crt"))
+        run = lambda *a: subprocess.run(["openssl", *a], check=True, capture_output=True, text=True)
+        net = private_net(host_ip)
+        if not (os.path.exists(ca_key) and os.path.exists(ca_crt)):
+            run("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", ca_key, "-out", ca_crt,
+                "-days", "3650", "-subj", "/CN=Pocket Slicer home network/O=Pocket Slicer",
+                "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                "-addext", f"nameConstraints=critical,permitted;IP:{net.network_address}/{net.netmask},permitted;DNS:local")
+            os.chmod(ca_key, 0o600)
+            for f in (key, crt):
+                if os.path.exists(f):
+                    os.remove(f)
+            log("Made a new home certificate authority for HTTPS.")
+        fresh = False
+        if os.path.exists(crt):
+            try:
+                run("x509", "-in", crt, "-noout", "-checkend", str(30 * 86400))
+                san = run("x509", "-in", crt, "-noout", "-ext", "subjectAltName").stdout
+                fresh = f"IP Address:{host_ip}" in san
+            except subprocess.CalledProcessError:
+                fresh = False
+        if not fresh:
+            ext = os.path.join(d, "server.ext")
+            with open(ext, "w") as f:
+                f.write(f"basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n"
+                        f"subjectAltName=IP:{host_ip},DNS:pocket-slicer.local\n")
+            csr = os.path.join(d, "server.csr")
+            run("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", key, "-out", csr,
+                "-subj", "/CN=Pocket Slicer")
+            run("x509", "-req", "-in", csr, "-CA", ca_crt, "-CAkey", ca_key, "-CAcreateserial", "-days", "800",
+                "-sha256", "-extfile", ext, "-out", crt)
+            os.chmod(key, 0o600)
+            for f in (csr, ext):
+                os.remove(f)
+            log(f"Made an HTTPS certificate for {host_ip}, good for 800 days.")
+        return {"ca": ca_crt, "key": key, "crt": crt}
+    except (OSError, subprocess.CalledProcessError) as e:
+        why = getattr(e, "stderr", "") or str(e)
+        log(f"HTTPS off: could not make certificates in {d} ({why.strip()[:200]}). Is the folder read-only?")
+        return None
+
+
+def ca_profile(ca_path):
+    """Apple configuration profile that installs the home CA."""
+    pem = open(ca_path).read()
+    der = base64.b64decode("".join(l for l in pem.splitlines() if l and "CERTIFICATE" not in l))
+    h = hashlib.sha256(der).hexdigest()
+    u1, u2 = (str(uuid.UUID(h[i:i + 32])).upper() for i in (0, 32))
+    return plistlib.dumps({
+        "PayloadContent": [{"PayloadCertificateFileName": "pocket-slicer-ca.cer", "PayloadContent": der,
+                            "PayloadDescription": "Lets this device open Pocket Slicer on the home server securely.",
+                            "PayloadDisplayName": "Pocket Slicer home network", "PayloadIdentifier": "local.pocketslicer.ca.cert",
+                            "PayloadType": "com.apple.security.root", "PayloadUUID": u1, "PayloadVersion": 1}],
+        "PayloadDescription": "Trust for the Pocket Slicer app on your home server. It only covers home-network addresses.",
+        "PayloadDisplayName": "Pocket Slicer", "PayloadIdentifier": "local.pocketslicer.ca", "PayloadOrganization": "Pocket Slicer",
+        "PayloadRemovalDisallowed": False, "PayloadType": "Configuration", "PayloadUUID": u2, "PayloadVersion": 1})
+
+
+class DualServer(ThreadingHTTPServer):
+    """Plain HTTP and HTTPS on one port: a TLS handshake starts with byte 0x16."""
+    ssl_ctx = None
+    certs = None
+
+    def finish_request(self, request, client_address):
+        conn = request
+        if self.ssl_ctx:
+            try:
+                request.settimeout(15)
+                if request.recv(1, socket.MSG_PEEK) == b"\x16":
+                    conn = self.ssl_ctx.wrap_socket(request, server_side=True)
+                conn.settimeout(120)
+            except (OSError, ssl.SSLError):
+                return
+        try:
+            self.RequestHandlerClass(conn, client_address, self)
+        finally:
+            if conn is not request:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
 # ---------------------------------------------------------------- web server
 class Handler(BaseHTTPRequestHandler):
     server_version = "PocketSlicer/1"
@@ -520,8 +623,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+        elif self.path in ("/ca.mobileconfig", "/ca.crt"):
+            c = self.server.certs
+            if not c:
+                return self.send_error(404, "HTTPS is not set up on this server.")
+            if self.path == "/ca.crt":
+                b, ct, fn = open(c["ca"], "rb").read(), "application/x-x509-ca-cert", "pocket-slicer-ca.crt"
+            else:
+                b, ct, fn = ca_profile(c["ca"]), "application/x-apple-aspen-config", "Pocket-Slicer.mobileconfig"
+            self.send_response(200)
+            self.send_header("Content-Type", ct)
+            self.send_header("Content-Disposition", f'attachment; filename="{fn}"')
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
         elif self.path == "/api/version":
-            self._json({"ok": True, "build": BUILD})
+            self._json({"ok": True, "build": BUILD, "https": bool(self.server.certs)})
         elif self.path.startswith("/api/status"):
             m = re.search(r"printer=([0-9.]+)", self.path)
             kind = "moonraker" if "kind=moonraker" in self.path else "sdcp"
@@ -597,8 +714,16 @@ def main():
     ap.add_argument("--update-minutes", type=float, default=float(os.environ.get("UPDATE_MINUTES", 15)),
                     help="check GitHub for a new version this often; 0 turns it off")
     ap.add_argument("--update-url", default=os.environ.get("UPDATE_URL", UPDATE_URL))
+    ap.add_argument("--host-ip", default=os.environ.get("HOST_IP", ""), help="this server's address, e.g. 192.168.1.27 (turns on HTTPS)")
+    ap.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "/app/certs"), help="where HTTPS certificates are kept (must be writable)")
     a = ap.parse_args()
-    srv = ThreadingHTTPServer(("0.0.0.0", a.port), Handler)
+    srv = DualServer(("0.0.0.0", a.port), Handler)
+    srv.certs = ensure_certs(a.data_dir, a.host_ip)
+    if srv.certs:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(srv.certs["crt"], srv.certs["key"])
+        srv.ssl_ctx = ctx
+        log(f"HTTPS on too: https://{a.host_ip}:{a.port}  (iPhone/iPad setup: /ca.mobileconfig)")
     srv.printer, srv.n4, srv.update_url = a.printer, a.neptune4, a.update_url
     if a.update_minutes > 0:
         threading.Thread(target=updater, args=(a.update_url, a.update_minutes), daemon=True).start()
