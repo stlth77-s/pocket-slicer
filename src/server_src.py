@@ -570,8 +570,18 @@ class DualServer(ThreadingHTTPServer):
 # ---------------------------------------------------------------- Printables search (their site's own GraphQL; search and details need no sign-in)
 PRINTABLES_API = os.environ.get("PRINTABLES_API", "https://api.printables.com/graphql/")
 MEDIA = "https://media.printables.com/"
-NOT_FOR_KIDS = re.compile(r"\b(nsfw|sexy|nude|naked|boob|penis|gun|guns|pistol|rifle|ar-?15|glock|ammo|ammunition|silencer|suppressor|"
-                          r"weapon|knife|knives|blade|dagger|switchblade|brass knuckle|drug|weed|bong|pipe|vape|skull mask)\b", re.I)
+DEFAULT_BLOCKED = ["nsfw", "sexy", "nude", "naked", "boob", "penis", "gun", "guns", "pistol", "rifle", "ar15", "ar-15", "glock", "ammo",
+                   "ammunition", "silencer", "suppressor", "weapon", "knife", "knives", "blade", "dagger", "switchblade", "brass knuckle",
+                   "drug", "weed", "bong", "pipe", "vape", "skull mask"]
+FILTER = {"re": None}
+
+
+def set_filter(words):
+    words = [w.strip() for w in words if w and w.strip()]
+    FILTER["re"] = re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")\b", re.I) if words else None
+
+
+set_filter(DEFAULT_BLOCKED)
 
 
 def printables(query, variables):
@@ -588,7 +598,8 @@ def printables(query, variables):
 
 
 def kid_ok(m):
-    return not m.get("nsfw") and not m.get("premium") and not (m.get("price") or 0) and not NOT_FOR_KIDS.search(m.get("name") or "")
+    return (not m.get("nsfw") and not m.get("premium") and not (m.get("price") or 0)
+            and not (FILTER["re"] and FILTER["re"].search((m.get("name") or "") + " " + (m.get("summary") or ""))))
 
 
 def search_printables(q, offset=0):
@@ -880,6 +891,304 @@ def lib_save_gcode(mid, name, printer, data, info):
     return {"ok": True, **info}
 
 
+
+# ---------------------------------------------------------------- settings: users, grown-up PIN, content filter, printer addresses
+CFG = {"dir": "/app", "args": {}}
+SET = {"users": [], "blocked": list(DEFAULT_BLOCKED), "printers": {}, "tokens": {}}
+set_lock = threading.RLock()
+PRIORITY = {1: "High", 2: "Normal", 3: "Low"}
+
+
+def cfg_path(n):
+    return os.path.join(CFG["dir"], n)
+
+
+def save_json(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump(obj, f, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def load_settings():
+    try:
+        with open(cfg_path("settings.json")) as f:
+            SET.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    set_filter(SET.get("blocked") or [])
+
+
+def save_settings():
+    with set_lock:
+        now = time.time()
+        SET["tokens"] = {t: v for t, v in SET.get("tokens", {}).items() if v.get("exp", 0) > now}
+        save_json(cfg_path("settings.json"), SET)
+    set_filter(SET.get("blocked") or [])
+
+
+def pin_hash(pin, salt=None):
+    salt = salt or os.urandom(16).hex()
+    return salt + "$" + hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), 120000).hex()
+
+
+def pin_ok(pin, stored):
+    try:
+        salt = stored.split("$")[0]
+        return hmac_eq(pin_hash(pin, salt), stored)
+    except Exception:
+        return False
+
+
+def hmac_eq(a, b):
+    import hmac
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
+def user(uid):
+    return next((u for u in SET["users"] if u["id"] == uid), None)
+
+
+def admin_of(token):
+    with set_lock:
+        t = SET.get("tokens", {}).get(token or "")
+        if not t or t.get("exp", 0) < time.time():
+            return None
+        u = user(t["user"])
+        return u if u and u.get("admin") else None
+
+
+def public_users():
+    return [{k: u.get(k) for k in ("id", "name", "admin", "priority", "find", "print", "color")} for u in SET["users"]]
+
+
+def printer_ip(pr):
+    return (SET.get("printers") or {}).get(pr) or CFG["args"].get(pr) or ""
+
+
+def settings_view(admin):
+    v = {"ok": True, "setup": not any(u.get("admin") for u in SET["users"]), "users": public_users(),
+         "printers": {p: printer_ip(p) for p in ("cc", "n4max")}}
+    if admin:
+        v.update(blocked=SET.get("blocked") or [], default_blocked=DEFAULT_BLOCKED, me=admin["id"])
+    return v
+
+
+def settings_update(admin, body):
+    with set_lock:
+        if "users" in body:
+            old = {u["id"]: u for u in SET["users"]}
+            users = []
+            for u in body["users"][:30]:
+                name = str(u.get("name") or "").strip()[:24]
+                if not name:
+                    continue
+                uid = u.get("id") if u.get("id") in old else "u" + uuid.uuid4().hex[:8]
+                nu = {"id": uid, "name": name, "admin": bool(u.get("admin")), "priority": min(3, max(1, int(u.get("priority") or 2))),
+                      "find": bool(u.get("find", True)), "print": bool(u.get("print", True)), "color": str(u.get("color") or "")[:9]}
+                if uid in old and old[uid].get("pin"):
+                    nu["pin"] = old[uid]["pin"]
+                pin = str(u.get("newPin") or "")
+                if pin:
+                    if not re.fullmatch(r"\d{4,8}", pin):
+                        raise PrinterError(f"{name}'s PIN must be 4 to 8 digits.")
+                    nu["pin"] = pin_hash(pin)
+                if nu["admin"] and not nu.get("pin"):
+                    raise PrinterError(f"{name} needs a PIN to be a grown-up.")
+                users.append(nu)
+            if not any(u["admin"] and u["id"] == admin["id"] for u in users):
+                raise PrinterError("You can't remove yourself or take away your own grown-up access.")
+            SET["users"] = users
+        if "blocked" in body:
+            SET["blocked"] = [str(w).strip()[:40] for w in body["blocked"] if str(w).strip()][:300]
+        if "printers" in body:
+            pr = {}
+            for k in ("cc", "n4max"):
+                ip = str((body["printers"] or {}).get(k) or "").strip()
+                if ip and not private_ip(ip):
+                    raise PrinterError(f"{ip} is not a home-network address.")
+                pr[k] = ip
+            SET["printers"] = pr
+        save_settings()
+    return settings_view(admin)
+
+
+def login(uid, pin):
+    with set_lock:
+        u = user(uid)
+        if not u or not u.get("admin") or not pin_ok(str(pin), u.get("pin", "")):
+            time.sleep(1)
+            raise PrinterError("That PIN is not right.")
+        tok = uuid.uuid4().hex + uuid.uuid4().hex
+        SET.setdefault("tokens", {})[tok] = {"user": uid, "exp": time.time() + 30 * 86400}
+        save_settings()
+    return {"ok": True, "token": tok, "user": uid}
+
+
+def setup_admin(name, pin):
+    with set_lock:
+        if any(u.get("admin") for u in SET["users"]):
+            raise PrinterError("A grown-up is already set up. Sign in instead.")
+        if not str(name).strip() or not re.fullmatch(r"\d{4,8}", str(pin)):
+            raise PrinterError("Enter your name and a PIN of 4 to 8 digits.")
+        u = {"id": "u" + uuid.uuid4().hex[:8], "name": str(name).strip()[:24], "admin": True, "priority": 1, "find": True, "print": True,
+             "color": "", "pin": pin_hash(str(pin))}
+        SET["users"].append(u)
+        save_settings()
+    return login(u["id"], pin)
+
+
+# ---------------------------------------------------------------- print queue: waits for a free printer, highest priority first
+Q = {"jobs": [], "printers": {}}
+q_lock = threading.RLock()
+q_wake = threading.Event()
+ACTIVE = ("queued", "sending", "printing")
+
+
+def q_save():
+    with q_lock:
+        done = [j for j in Q["jobs"] if j["status"] not in ACTIVE]
+        keep = [j for j in Q["jobs"] if j["status"] in ACTIVE] + done[-15:]
+        for j in Q["jobs"]:
+            if j not in keep and j.get("tmp"):
+                try:
+                    os.remove(j["tmp"])
+                except OSError:
+                    pass
+        Q["jobs"] = keep
+        save_json(cfg_path("queue/queue.json"), Q)
+
+
+def q_load():
+    try:
+        with open(cfg_path("queue/queue.json")) as f:
+            Q.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    for j in Q["jobs"]:
+        if j["status"] == "sending":          # restarted mid-send: try again
+            j["status"] = "queued"
+
+
+def pstate(pr):
+    return Q["printers"].setdefault(pr, {"needs_clear": False, "text": "", "busy": None, "checked": 0, "current": None, "last": ""})
+
+
+def q_order(j):
+    return (j.get("priority", 2), j.get("created", 0))
+
+
+def q_add(uid, pr, title, src_kind, src, gname):
+    u = user(uid) if uid else None
+    if SET["users"] and u and not u.get("print", True):
+        raise PrinterError("Printing is turned off for you. Ask a grown-up.")
+    if pr not in ("cc", "n4max"):
+        raise PrinterError("That printer can't print over the network.")
+    if not printer_ip(pr):
+        raise PrinterError("The printer's address is not set. A grown-up can add it in Settings.")
+    j = {"id": uuid.uuid4().hex[:10], "user": uid or "", "uname": (u or {}).get("name") or "Someone", "priority": (u or {}).get("priority", 2),
+         "printer": pr, "title": title[:80], "gname": gname, "status": "queued", "msg": "Waiting for the printer", "created": time.time()}
+    j[src_kind] = src
+    with q_lock:
+        Q["jobs"].append(j)
+        q_save()
+    q_wake.set()
+    return j
+
+
+def q_view():
+    with q_lock:
+        jobs = sorted([j for j in Q["jobs"] if j["status"] in ACTIVE], key=lambda j: (j["status"] != "printing", j["status"] != "sending") + q_order(j))
+        recent = [j for j in Q["jobs"] if j["status"] not in ACTIVE][-5:][::-1]
+        pick = lambda j: {k: j.get(k) for k in ("id", "uname", "user", "priority", "printer", "title", "status", "msg", "created", "started", "ended")}
+        return {"ok": True, "jobs": [pick(j) for j in jobs], "recent": [pick(j) for j in recent],
+                "printers": {p: {k: v for k, v in pstate(p).items() if k != "checked"} for p in ("cc", "n4max") if printer_ip(p)}}
+
+
+def printer_status(pr, ip):
+    if pr == "n4max":
+        return mr_summary(mr_state(ip))
+    p = Printer(ip)
+    try:
+        p.find_mainboard()
+        return summarize(p.refresh())
+    finally:
+        p.close()
+
+
+def q_tick():
+    for pr in ("cc", "n4max"):
+        ip = printer_ip(pr)
+        with q_lock:
+            ps = pstate(pr)
+            mine = [j for j in Q["jobs"] if j["printer"] == pr and j["status"] in ACTIVE]
+        if not ip or not mine:
+            continue
+        try:
+            st = printer_status(pr, ip)
+        except Exception as e:
+            with q_lock:
+                ps.update(text=f"Can't reach the printer ({str(e)[:80]})", busy=None, checked=time.time())
+            continue
+        with q_lock:
+            ps.update(text=st.get("text", ""), busy=bool(st.get("busy")), checked=time.time())
+            cur = next((j for j in mine if j["status"] == "printing"), None)
+            if cur and not st.get("busy"):
+                cur.update(status="done", msg="Finished", ended=time.time())
+                ps.update(needs_clear=True, current=None, last=f"{cur['title']} ({cur['uname']})")
+                q_save()
+                continue
+            if cur or st.get("busy") or ps.get("needs_clear"):
+                continue
+            waiting = sorted([j for j in mine if j["status"] == "queued"], key=q_order)
+            if not waiting:
+                continue
+            job = waiting[0]
+            job.update(status="sending", msg="Sending to the printer")
+            q_save()
+        try:
+            data = open(job["tmp"] if job.get("tmp") else lib_gcode_path(*job["lib"], pr), "rb").read()
+            r = mr_print(ip, job["gname"], data, True) if pr == "n4max" else do_print(ip, job["gname"], data, True)
+        except Exception as e:
+            r = {"ok": False, "message": str(e)}
+        with q_lock:
+            if r.get("ok"):
+                job.update(status="printing", msg="Printing", started=time.time())
+                ps.update(current=job["id"], busy=True, text="Printing " + job["title"])
+            elif "Not sent" in (r.get("message") or "") or "Another job" in (r.get("message") or ""):
+                job.update(status="queued", msg="Waiting for the printer")
+            else:
+                job.update(status="failed", msg=r.get("message") or "Could not start", ended=time.time())
+            q_save()
+        log(f"queue: {job['title']} for {job['uname']} on {pr}: {job['status']} {job['msg']}")
+
+
+def q_worker():
+    while True:
+        q_wake.wait(12)
+        q_wake.clear()
+        try:
+            q_tick()
+        except Exception as e:
+            log(f"queue error: {e}")
+
+
+def lib_gcode_path(mid, name, pr):
+    p = lib_file(mid, name)
+    return os.path.join(os.path.dirname(p), "gcode", f"{os.path.basename(p)}.{pr}.gcode")
+
+
+def lib_delete(mid):
+    d = mdir(mid)
+    if not os.path.isdir(d):
+        raise PrinterError("Already gone.")
+    with q_lock:
+        if any(j.get("lib", [None])[0] == mid and j["status"] in ACTIVE for j in Q["jobs"]):
+            raise PrinterError("It's in the print queue. Cancel that print first.")
+    with lib_lock:
+        shutil.rmtree(d)
+    return {"ok": True}
+
 # ---------------------------------------------------------------- web server
 class Handler(BaseHTTPRequestHandler):
     server_version = "PocketSlicer/1"
@@ -953,6 +1262,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif self.path.startswith("/api/search?"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            u = user(self.headers.get("X-User") or "")
+            if u and not u.get("find", True):
+                return self._json({"ok": False, "message": "Search is turned off for you. Ask a grown-up."})
             try:
                 self._json(search_printables((q.get("q") or [""])[0].strip(), int((q.get("offset") or ["0"])[0] or 0)))
             except (PrinterError, ValueError) as e:
@@ -963,6 +1275,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(printables_model(re.sub(r"\D", "", (q.get("id") or [""])[0])))
             except PrinterError as e:
                 self._json({"ok": False, "message": str(e)})
+        elif self.path == "/api/settings":
+            self._json(settings_view(admin_of(self.headers.get("X-Token"))))
+        elif self.path == "/api/queue":
+            self._json(q_view())
         elif self.path == "/api/library":
             self._json({"ok": True, "items": lib_list()})
         elif self.path.startswith("/library/"):
@@ -1022,6 +1338,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "id": fid})
         if self.path.startswith("/api/library/"):
             return self._library_post()
+        if self.path.startswith(("/api/settings", "/api/login", "/api/setup", "/api/logout", "/api/queue/")):
+            return self._admin_post()
         if self.path != "/api/print":
             return self.send_error(404)
         try:
@@ -1035,6 +1353,14 @@ class Handler(BaseHTTPRequestHandler):
             if not name.lower().endswith(".gcode"):
                 name += ".gcode"
             start = self.headers.get("X-Start") == "1"
+            pr = "n4max" if kind == "moonraker" else "cc"
+            if start and printer_ip(pr):
+                tmp = cfg_path(f"queue/{uuid.uuid4().hex[:10]}.gcode")
+                os.makedirs(os.path.dirname(tmp), exist_ok=True)
+                open(tmp, "wb").write(data)
+                j = q_add(self.headers.get("X-User") or "", pr, os.path.splitext(name)[0], "tmp", tmp, name)
+                ahead = len([x for x in Q["jobs"] if x["printer"] == pr and x["status"] in ACTIVE and x is not j])
+                return self._json({"ok": True, "message": "Added to the print queue." + (f" {ahead} ahead of it." if ahead else " It starts as soon as the printer is free.")})
             if kind == "moonraker":
                 if not print_lock.acquire(blocking=False):
                     raise PrinterError("Another job is being sent right now. Wait a moment.")
@@ -1069,20 +1395,76 @@ class Handler(BaseHTTPRequestHandler):
             if what == "gcode":
                 info = json.loads(h("X-Info") or "{}")
                 return self._json(lib_save_gcode(h("X-Id"), h("X-File"), h("X-Printer"), self._body(), info))
-            if what == "print":
-                mid, n = h("X-Id"), h("X-File")
-                g = lib_file(mid, n) + ".cc.gcode"
-                g = os.path.join(os.path.dirname(g), "gcode", os.path.basename(g))
-                if not os.path.exists(g):
-                    raise PrinterError("Slice it first.")
-                ip = self._printer(h("X-Printer-Ip"), "sdcp")
-                stamp = time.strftime("%m%d-%H%M")
-                job = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(n)[0])[:50] + f"_{stamp}.gcode"
-                return self._json(do_print(ip, job, open(g, "rb").read(), True))
+            if what == "delete":
+                if not admin_of(self.headers.get("X-Token")):
+                    raise PrinterError("Only a grown-up can delete.")
+                return self._json(lib_delete(h("X-Id")))
             return self.send_error(404)
         except (PrinterError, ValueError, zipfile.BadZipFile, ET.ParseError, KeyError) as e:
             msg = str(e) if isinstance(e, PrinterError) else f"That file could not be read ({type(e).__name__})."
             return self._json({"ok": False, "message": msg})
+
+    def _admin_post(self):
+        try:
+            body = json.loads(self._body(1024 * 1024) or b"{}") if int(self.headers.get("Content-Length") or 0) else {}
+            path, admin = self.path.split("?")[0], admin_of(self.headers.get("X-Token"))
+            if path == "/api/setup":
+                return self._json(setup_admin(body.get("name", ""), body.get("pin", "")))
+            if path == "/api/login":
+                return self._json(login(body.get("user", ""), body.get("pin", "")))
+            if path == "/api/logout":
+                with set_lock:
+                    SET.get("tokens", {}).pop(self.headers.get("X-Token") or "", None); save_settings()
+                return self._json({"ok": True})
+            if path == "/api/settings":
+                if not admin:
+                    raise PrinterError("Sign in as a grown-up first.")
+                return self._json(settings_update(admin, body))
+            if path == "/api/queue/cancel":
+                with q_lock:
+                    j = next((j for j in Q["jobs"] if j["id"] == body.get("id")), None)
+                    if not j or j["status"] != "queued":
+                        raise PrinterError("Only prints that are still waiting can be cancelled here. Stop a running print on the printer.")
+                    j.update(status="cancelled", msg="Cancelled", ended=time.time()); q_save()
+                return self._json(q_view())
+            if path == "/api/queue/move":
+                if not admin:
+                    raise PrinterError("Only a grown-up can change the order.")
+                with q_lock:
+                    j = next((j for j in Q["jobs"] if j["id"] == body.get("id") and j["status"] == "queued"), None)
+                    if not j:
+                        raise PrinterError("That print is not waiting any more.")
+                    line = sorted([x for x in Q["jobs"] if x["status"] == "queued" and x["printer"] == j["printer"]], key=q_order)
+                    i = line.index(j); k = i - 1 if body.get("dir") == "up" else i + 1
+                    if 0 <= k < len(line):
+                        o = line[k]
+                        j["priority"], o["priority"] = o["priority"], j["priority"]
+                        j["created"], o["created"] = o["created"], j["created"]
+                    q_save()
+                return self._json(q_view())
+            if path == "/api/queue/clear":
+                with q_lock:
+                    pstate(body.get("printer", "cc")).update(needs_clear=False, last=""); q_save()
+                q_wake.set()
+                return self._json(q_view())
+            if path == "/api/queue/add":
+                pr = body.get("printer", "cc")
+                if body.get("lib"):
+                    mid, n = body["lib"]
+                    if not os.path.exists(lib_gcode_path(mid, n, pr)):
+                        raise PrinterError("Slice it first.")
+                    title = (read_meta(mid) or {}).get("name") or n
+                    if len((read_meta(mid) or {}).get("files", {})) > 1:
+                        title += " (" + os.path.splitext(n)[0] + ")"
+                    gname = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(n)[0])[:50] + time.strftime("_%m%d-%H%M") + ".gcode"
+                    j = q_add(self.headers.get("X-User") or "", pr, title, "lib", [mid, n], gname)
+                else:
+                    raise PrinterError("Nothing to print.")
+                v = q_view(); v["job"] = j["id"]
+                return self._json(v)
+            return self.send_error(404)
+        except (PrinterError, ValueError) as e:
+            return self._json({"ok": False, "message": str(e)})
 
     def log_message(self, fmt, *a):
         if "/api/" in (a[0] if a else ""):
@@ -1097,11 +1479,17 @@ def main():
     ap.add_argument("--update-minutes", type=float, default=float(os.environ.get("UPDATE_MINUTES", 15)),
                     help="check GitHub for a new version this often; 0 turns it off")
     ap.add_argument("--update-url", default=os.environ.get("UPDATE_URL", UPDATE_URL))
+    ap.add_argument("--config", default=os.environ.get("CONFIG_DIR", "/app"), help="folder for settings.json and the print queue (writable)")
     ap.add_argument("--library", default=os.environ.get("LIBRARY_DIR", "/app/library"), help="folder for the kids' library (writable)")
     ap.add_argument("--host-ip", default=os.environ.get("HOST_IP", ""), help="this server's address, e.g. 192.168.1.27 (turns on HTTPS)")
     ap.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "/app/certs"), help="where HTTPS certificates are kept (must be writable)")
     a = ap.parse_args()
     LIB["dir"] = a.library
+    CFG["dir"] = a.config
+    CFG["args"] = {"cc": a.printer, "n4max": a.neptune4}
+    load_settings()
+    q_load()
+    threading.Thread(target=q_worker, daemon=True).start()
     srv = DualServer(("0.0.0.0", a.port), Handler)
     srv.certs = ensure_certs(a.data_dir, a.host_ip)
     if srv.certs:

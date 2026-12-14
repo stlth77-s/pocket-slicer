@@ -30,7 +30,27 @@ header{background:var(--em);color:#fff}header .wrap{display:flex;align-items:end
 header h1{font-size:clamp(32px,8vw,48px)}header p{margin:4px 0 0;font-size:15px;opacity:.92}
 .bed{font-size:13px;border:2px solid #fff;border-radius:999px;padding:4px 12px;font-weight:600}
 </style>
-<header><div class="wrap"><div><h1>Pocket Slicer</h1><p id="sub">STL in, G-code out, for your Elegoo printers</p></div><span class="bed" id="bedLbl">Bed 256 × 256 × 256 mm</span></div></header>
+<header><div class="wrap"><div><h1>Pocket Slicer</h1><p id="sub">STL in, G-code out, for your Elegoo printers</p></div>
+  <div class="hr"><span class="bed" id="bedLbl">Bed 256 × 256 × 256 mm</span><button class="who" id="whoBtn" hidden>Who's printing?</button>
+  <button class="gear" id="gear" hidden aria-label="Settings"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.5.4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .3.2.5.5.5h4c.3 0 .5-.2.5-.4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button></div>
+</div></header>
+<style>
+.hr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header .who{border-color:#fff;color:#fff;border-radius:999px;min-height:40px;font-size:15px}
+header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;place-items:center}
+.qbox{border-radius:16px;background:var(--card);padding:12px 14px;margin-bottom:16px;display:grid;gap:8px}
+.qbox h3{margin:0;font-size:16px}.qbox .now{font-weight:600}.qbox ol{margin:0;padding-left:1.3em;display:grid;gap:6px}
+.qbox li .acts{display:inline-flex;gap:6px;margin-left:6px;vertical-align:middle}.qbox li button{min-height:36px;padding:0 10px;font-size:14px}
+.clear{background:var(--pk);color:var(--pki);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:600}
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.names button{min-height:64px;font-size:19px;border-radius:16px}
+.pinrow{display:flex;gap:8px;flex-wrap:wrap}.pinrow input{flex:1 1 8em;min-height:52px;font-size:22px;letter-spacing:.3em;border:2px solid var(--em);border-radius:12px;padding:0 12px;background:var(--bg)}
+.set h3{margin:14px 0 6px;font-size:18px}.prow{border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;gap:8px;margin-bottom:10px}
+.prow .two{display:flex;gap:8px;flex-wrap:wrap}.prow input[type=text],.prow input[type=password],.prow select,.set textarea,.set input.ip{min-height:44px;border:2px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);font-size:16px}
+.prow input[type=text]{flex:1 1 9em}.tog{display:flex;gap:6px;align-items:center;font-size:15px}.tog input{width:22px;height:22px;accent-color:var(--em)}
+.set textarea{width:100%;min-height:110px;padding:8px 10px;font:inherit}.set input.ip{width:100%}
+.danger{border-color:#c62845;color:#c62845}
+</style>
 
 <style>
 .stage{background:var(--card);border-bottom:1px solid var(--line)}
@@ -83,6 +103,7 @@ header h1{font-size:clamp(32px,8vw,48px)}header p{margin:4px 0 0;font-size:15px;
 <section id="vLib" class="kid" hidden aria-label="My prints"><div class="wrap">
   <div class="libhead"><h2>My prints</h2><div class="acts"><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
   <p class="msg" id="lMsg" role="status"></p>
+  <div class="qbox" id="qBox" hidden></div>
   <div class="grid lib" id="libGrid"></div>
   <p id="libEmpty" hidden>Nothing here yet. Tap <b>Find</b>, pick something fun, and add it.</p>
 </div></section>
@@ -110,6 +131,38 @@ header h1{font-size:clamp(32px,8vw,48px)}header p{margin:4px 0 0;font-size:15px;
   </div>
   <div class="acts"><button class="go" id="gMake">Add it to My prints</button></div>
   <p class="msg" id="spMsg" role="status"></p>
+</div></div>
+
+<div id="whoSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="whoH"><div class="sheetIn">
+  <h2 id="whoH">Who's printing?</h2>
+  <div class="names" id="names"></div>
+  <div id="pinBox" hidden><p id="pinFor"></p><div class="pinrow"><input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="PIN"><button class="go" id="pinGo">Sign in</button></div></div>
+  <p class="msg" id="whoMsg" role="status"></p>
+</div></div>
+
+<div id="setSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="setH"><div class="sheetIn set">
+  <button class="x" id="setClose">Close</button>
+  <h2 id="setH">Settings</h2>
+  <div id="setLocked" hidden>
+    <p id="setupNote" hidden>Set up the grown-up account first. Your PIN protects Settings and deleting from My prints.</p>
+    <div id="setupBox" hidden class="pinrow"><input id="setupName" type="text" placeholder="Your name" autocomplete="off" style="letter-spacing:0;font-size:18px"><input id="setupPin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" aria-label="New PIN"><button class="go" id="setupGo">Create</button></div>
+    <div id="lockBox" hidden><p>Grown-ups only. Enter your PIN.</p><div class="names" id="adminNames"></div></div>
+  </div>
+  <div id="setBody" hidden>
+    <h3>People</h3>
+    <p class="hint">Priority decides who goes first in the print queue. Kids don't need a PIN.</p>
+    <div id="people"></div>
+    <button id="addKid">Add a kid</button>
+    <h3>Content filter</h3>
+    <p class="hint">Printables results are hidden when the name or summary has any of these words. Adult-flagged and paid models are always hidden.</p>
+    <textarea id="blocked" aria-label="Blocked words, one per line"></textarea>
+    <button id="blkReset">Reset to the standard list</button>
+    <h3>Printers</h3>
+    <label>Centauri Carbon address<input class="ip" id="ipCC" inputmode="url" placeholder="192.168.1.90"></label>
+    <label>Neptune 4 Max address<input class="ip" id="ipN4" inputmode="url" placeholder="192.168.1.145"></label>
+    <div class="acts" style="margin-top:16px"><button class="go" id="setSave">Save settings</button><button id="signOut">Sign out</button></div>
+    <p class="msg" id="setMsg" role="status"></p>
+  </div>
 </div></div>
 
 <div id="vSlicer">
@@ -8349,7 +8402,7 @@ if (LAN) {
     ps(start ? 'Sending to the printer and starting the print…' : 'Sending to the printer…');
     const stamp = new Date(), p2 = n => String(n).padStart(2, '0');
     const nm = fname() + '_' + stamp.getFullYear() + p2(stamp.getMonth() + 1) + p2(stamp.getDate()) + '-' + p2(stamp.getHours()) + p2(stamp.getMinutes()) + '.gcode';
-    const j = await api('/api/print', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'X-Kind': PR().net === 'moonraker' ? 'moonraker' : 'sdcp', 'X-Printer': ipNow(), 'X-Name': nm, 'X-Start': start ? '1' : '0' }, body: gtext });
+    const j = await api('/api/print', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'X-User': (typeof ME !== 'undefined' ? ME.user : ''), 'X-Kind': PR().net === 'moonraker' ? 'moonraker' : 'sdcp', 'X-Printer': ipNow(), 'X-Name': nm, 'X-Start': start ? '1' : '0' }, body: gtext });
     ps(j.message, !j.ok); printerLink();
   };
   $('printNow').onclick = () => send(true); $('sendOnly').onclick = () => send(false);
@@ -8541,10 +8594,20 @@ printerLink();
 /* ---- kids: Find (Printables) and My prints (library on the TrueNAS) ---- */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const enc = encodeURIComponent;
-const getJ = async (u, o) => { try { const r = await fetch(u, o); return await r.json(); } catch (e) { return { ok: false, message: 'Could not reach the Pocket Slicer server.' }; } };
-let loadLib = async () => {};
+const ME = { user: '', token: '', users: [], admin: false, setup: false };
+try { ME.user = localStorage.getItem('pocketSlicer.user') || ''; ME.token = localStorage.getItem('pocketSlicer.token') || ''; } catch (e) {}
+const getJ = async (u, o) => {
+  o = Object.assign({}, o || {}); o.headers = Object.assign({ 'X-User': ME.user, 'X-Token': ME.token }, o.headers || {});
+  try { const r = await fetch(u, o); return await r.json(); } catch (e) { return { ok: false, message: 'Could not reach the Pocket Slicer server.' }; } };
+const postJ = (u, body) => getJ(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+let loadLib = async () => {}, loadQueue = async () => {};
+const canFind = () => { const u = ME.users.find(x => x.id === ME.user); return !u || u.find !== false; };
+const canPrint = () => { const u = ME.users.find(x => x.id === ME.user); return !u || u.print !== false; };
+let qTimer = 0;
 function show(v) {
+  if (v === 'find' && !canFind()) v = 'lib';
   [['find', 'vFind'], ['lib', 'vLib'], ['slicer', 'vSlicer']].forEach(([k, id]) => { $(id).hidden = k !== v; });
+  clearInterval(qTimer); if (v === 'lib') { loadQueue(); qTimer = setInterval(loadQueue, 8000); }
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
   if (v === 'lib') loadLib(); if (v === 'slicer') draw();
   try { localStorage.setItem('pocketSlicer.tab', v); } catch (e) {}
@@ -8606,11 +8669,11 @@ if (LAN) {
     if (!j.ok) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; return; }
     libItems = j.items; $('libEmpty').hidden = !!libItems.length;
     $('libGrid').innerHTML = libItems.map(m => `<article class="card lc" data-mid="${esc(m.id)}">${m.thumb ? `<img loading="lazy" src="/library/${enc(m.id)}/${enc(m.thumb)}" alt="">` : m.image ? `<img loading="lazy" src="${esc(m.image)}" alt="" referrerpolicy="no-referrer">` : m.drawn ? `<img loading="lazy" src="/library/${enc(m.id)}/thumb.png" alt="">` : '<span class="ph"></span>'}
-      <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}
+      <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}${ME.admin ? `<div class="acts"><button class="danger" data-del="${esc(m.id)}">Delete</button></div>` : ''}
       ${m.files.map(f => { const s = f.sliced.cc; return `<div class="frow" data-mid="${esc(m.id)}" data-f="${esc(f.name)}">
         ${m.files.length > 1 ? `<span class="fn">${esc(f.name)}</span>` : ''}
         ${s ? `<span class="badge ready">Ready to print · ${esc(PS.fmtTime(s.time).replace(/ \d+s$/, ''))}</span>` : '<span class="badge todo">Needs slicing</span>'}
-        <div class="acts">${s ? '<button class="go" data-a="print">Print it!</button>' : '<button class="go" data-a="slice">Slice it</button>'}${s ? '<button data-a="slice">Slice again</button>' : ''}<button data-a="open">Open in slicer</button></div>
+        <div class="acts">${s ? (canPrint() ? '<button class="go" data-a="print">Print it!</button>' : '') : '<button class="go" data-a="slice">Slice it</button>'}${s ? '<button data-a="slice">Slice again</button>' : ''}<button data-a="open">Open in slicer</button></div>
         <p class="msg" role="status"></p></div>`; }).join('')}</div></article>`).join('');
     $('libGrid').querySelectorAll('.lc img').forEach(im => {
       const fail = () => {
@@ -8656,6 +8719,13 @@ if (LAN) {
     $('printer').value = 'cc'; printerUI(); setBase(PS.parseSTL(await r.arrayBuffer()), f.replace(/\.stl$/i, ''));
   }
   $('libGrid').onclick = async e => {
+    const del = e.target.closest('button[data-del]');
+    if (del) {   /* tap twice to delete, so nothing goes by accident */
+      if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Tap again to delete'; setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.textContent = 'Delete'; } }, 3500); return; }
+      const j = await getJ('/api/library/delete', { method: 'POST', headers: { 'X-Id': del.dataset.del }, body: '' });
+      if (!j.ok) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; return; }
+      loadLib(); return;
+    }
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const row = b.closest('.frow'), mid = row.dataset.mid, f = row.dataset.f, m = row.querySelector('.msg'), item = libItems.find(x => x.id === mid);
     const say = (t, bad) => { m.className = 'msg' + (bad ? ' err' : ''); m.textContent = t; };
@@ -8663,9 +8733,12 @@ if (LAN) {
     try {
       if (b.dataset.a === 'open') { await loadInto(mid, f); show('slicer'); return; }
       if (b.dataset.a === 'print') {
-        say('Sending it to the Centauri Carbon…');
-        const j = await getJ('/api/library/print', { method: 'POST', headers: { 'X-Id': mid, 'X-File': enc(f), 'X-Printer-Ip': ips.cc || '' }, body: '' });
-        say(j.message, !j.ok); return;
+        say('Adding it to the print queue…');
+        const j = await postJ('/api/queue/add', { lib: [mid, f], printer: 'cc' });
+        if (!j.ok) { say(j.message, true); return; }
+        const line = j.jobs.filter(x => x.printer === 'cc'), pos = line.findIndex(x => x.id === j.job);
+        say(pos <= 0 ? 'In the queue. It starts as soon as the Centauri Carbon is free.' : `In the queue. ${pos} print${pos > 1 ? 's' : ''} ahead of yours.`);
+        drawQueue(j); return;
       }
       say('Getting the model…'); await loadInto(mid, f);
       if ($('slice').disabled) { say('Too big for the printer. Ask a grown-up to shrink it in the Slicer tab.', true); return; }
@@ -8699,6 +8772,131 @@ if (LAN) {
     if (!j.ok) { say(j.message, true); return; }
     say('Added to My prints.'); setTimeout(() => { $('spSheet').hidden = true; loadLib(); }, 700);
   };
+  /* ---- people and the grown-up PIN ---- */
+  async function loadMe() {
+    const j = await getJ('/api/settings');
+    if (!j.ok) return;
+    ME.users = j.users; ME.setup = j.setup; ME.admin = !!j.me;
+    if (!j.me && ME.token) { ME.token = ''; try { localStorage.removeItem('pocketSlicer.token'); } catch (e) {} }
+    if (ME.user && !ME.users.find(u => u.id === ME.user)) ME.user = '';
+    const u = ME.users.find(x => x.id === ME.user);
+    $('whoBtn').hidden = !ME.users.length; $('gear').hidden = false;
+    $('whoBtn').textContent = u ? u.name : "Who's printing?";
+    document.querySelector('#tabs button[data-v=find]').hidden = !canFind();
+    if (ME.users.length && !u) openWho();
+    if (!$('vLib').hidden) loadLib();
+    return j;
+  }
+  const setMe = (uid, token) => {
+    ME.user = uid; ME.token = token || '';
+    try { localStorage.setItem('pocketSlicer.user', uid); token ? localStorage.setItem('pocketSlicer.token', token) : localStorage.removeItem('pocketSlicer.token'); } catch (e) {}
+  };
+  let pinUser = '', afterPin = null;
+  function openWho() {
+    $('names').innerHTML = ME.users.map(u => `<button data-u="${esc(u.id)}" ${u.id === ME.user ? 'class="go"' : ''}>${esc(u.name)}</button>`).join('');
+    $('pinBox').hidden = true; $('whoMsg').textContent = ''; $('whoSheet').hidden = false; afterPin = null;
+  }
+  function askPin(uid, then) {
+    const u = ME.users.find(x => x.id === uid); pinUser = uid; afterPin = then;
+    $('pinFor').textContent = `PIN for ${u ? u.name : ''}`; $('pinBox').hidden = false; $('pin').value = ''; $('pin').focus();
+  }
+  $('whoBtn').onclick = openWho;
+  $('names').onclick = e => {
+    const b = e.target.closest('button[data-u]'); if (!b) return;
+    const u = ME.users.find(x => x.id === b.dataset.u);
+    if (u.admin) { askPin(u.id, () => { $('whoSheet').hidden = true; }); return; }
+    setMe(u.id, ''); $('whoSheet').hidden = true; loadMe();
+  };
+  const signIn = async () => {
+    const j = await postJ('/api/login', { user: pinUser, pin: $('pin').value });
+    if (!j.ok) { $('whoMsg').className = 'msg err'; $('whoMsg').textContent = j.message; $('pin').value = ''; return; }
+    setMe(j.user, j.token); await loadMe(); afterPin && afterPin();
+  };
+  $('pinGo').onclick = signIn; $('pin').onkeydown = e => { if (e.key === 'Enter') signIn(); };
+  /* ---- settings ---- */
+  let draft = null;
+  async function openSettings() {
+    $('setMsg').textContent = ''; $('setSheet').hidden = false;
+    const j = await getJ('/api/settings');
+    $('setLocked').hidden = !!j.me; $('setBody').hidden = !j.me;
+    if (!j.me) {
+      $('setupNote').hidden = $('setupBox').hidden = !j.setup; $('lockBox').hidden = j.setup;
+      $('adminNames').innerHTML = j.users.filter(u => u.admin).map(u => `<button data-u="${esc(u.id)}">${esc(u.name)}</button>`).join('');
+      return;
+    }
+    draft = j.users.map(u => Object.assign({}, u));
+    drawPeople(j.me);
+    $('blocked').value = (j.blocked || []).join('\n'); $('blocked').dataset.def = (j.default_blocked || []).join('\n');
+    $('ipCC').value = j.printers.cc || ''; $('ipN4').value = j.printers.n4max || '';
+  }
+  function drawPeople(me) {
+    $('people').innerHTML = draft.map((u, i) => `<div class="prow" data-i="${i}">
+      <div class="two"><input type="text" data-k="name" value="${esc(u.name)}" aria-label="Name">
+        <select data-k="priority" aria-label="Priority">${[1, 2, 3].map(n => `<option value="${n}" ${+u.priority === n ? 'selected' : ''}>${['', 'High', 'Normal', 'Low'][n]} priority</option>`).join('')}</select></div>
+      <div class="two"><label class="tog"><input type="checkbox" data-k="find" ${u.find !== false ? 'checked' : ''}>Can search Printables</label>
+        <label class="tog"><input type="checkbox" data-k="print" ${u.print !== false ? 'checked' : ''}>Can print</label>
+        <label class="tog"><input type="checkbox" data-k="admin" ${u.admin ? 'checked' : ''} ${u.id === me ? 'disabled' : ''}>Grown-up</label></div>
+      ${u.admin ? `<div class="two"><input type="password" inputmode="numeric" maxlength="8" data-k="newPin" placeholder="${u.id && !u.isNew ? 'New PIN (leave empty to keep)' : 'PIN (4 to 8 digits)'}" aria-label="PIN"></div>` : ''}
+      ${u.id === me ? '<span class="hint">This is you.</span>' : '<div><button class="danger" data-rm>Remove</button></div>'}</div>`).join('');
+  }
+  $('people').oninput = $('people').onchange = e => {
+    const r = e.target.closest('.prow'); if (!r) return; const u = draft[+r.dataset.i], k = e.target.dataset.k; if (!k) return;
+    u[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    if (k === 'admin') drawPeople(ME.user);
+  };
+  $('people').onclick = e => { if (e.target.closest('[data-rm]')) { draft.splice(+e.target.closest('.prow').dataset.i, 1); drawPeople(ME.user); } };
+  $('addKid').onclick = () => { draft.push({ id: '', isNew: true, name: '', priority: 2, find: true, print: true, admin: false }); drawPeople(ME.user);
+    const ins = $('people').querySelectorAll('input[data-k=name]'); ins[ins.length - 1].focus(); };
+  $('blkReset').onclick = () => { $('blocked').value = $('blocked').dataset.def; };
+  $('setSave').onclick = async () => {
+    const say = (t, bad) => { $('setMsg').className = 'msg' + (bad ? ' err' : ''); $('setMsg').textContent = t; };
+    say('Saving…');
+    const j = await postJ('/api/settings', { users: draft, blocked: $('blocked').value.split(/[\n,]+/), printers: { cc: $('ipCC').value.trim(), n4max: $('ipN4').value.trim() } });
+    if (!j.ok) { say(j.message, true); return; }
+    say('Saved.'); await loadMe(); openSettings(); say('Saved.');
+  };
+  $('signOut').onclick = async () => { await postJ('/api/logout'); setMe('', ''); $('setSheet').hidden = true; await loadMe(); };
+  $('setupGo').onclick = async () => {
+    const j = await postJ('/api/setup', { name: $('setupName').value, pin: $('setupPin').value });
+    if (!j.ok) { $('setMsg').className = 'msg err'; $('setMsg').textContent = j.message; return; }
+    setMe(j.user, j.token); await loadMe(); openSettings();
+  };
+  $('adminNames').onclick = e => {
+    const b = e.target.closest('button[data-u]'); if (!b) return;
+    $('setSheet').hidden = true; openWho(); askPin(b.dataset.u, () => { $('whoSheet').hidden = true; openSettings(); });
+  };
+  $('gear').onclick = openSettings;
+  $('setClose').onclick = () => { $('setSheet').hidden = true; };
+  $('whoSheet').onclick = e => { if (e.target === $('whoSheet') && ME.user) $('whoSheet').hidden = true; };
+  /* ---- print queue ---- */
+  loadQueue = async function () { const j = await getJ('/api/queue'); if (j.ok) drawQueue(j); };
+  function drawQueue(j) {
+    const pname = { cc: 'Centauri Carbon', n4max: 'Neptune 4 Max' }, out = [];
+    for (const pr of Object.keys(j.printers)) {
+      const st = j.printers[pr], line = j.jobs.filter(x => x.printer === pr);
+      const now = line.find(x => x.status === 'printing' || x.status === 'sending'), wait = line.filter(x => x.status === 'queued');
+      if (!now && !wait.length && !st.needs_clear) continue;
+      out.push(`<h3>${pname[pr]}</h3>`);
+      if (st.needs_clear) out.push(`<div class="clear">Done: ${esc(st.last)}. Take it off the bed, then <button class="go" data-clear="${pr}">Bed is clear</button></div>`);
+      if (now) out.push(`<div class="now">${now.status === 'sending' ? 'Starting' : 'Printing'}: ${esc(now.title)} for ${esc(now.uname)}</div>`);
+      else if (st.text && wait.length && !st.needs_clear) out.push(`<div class="hint">${esc(st.text)}</div>`);
+      if (wait.length) out.push('<ol>' + wait.map((x, i) => `<li>${esc(x.title)} for ${esc(x.uname)}<span class="acts">
+        ${ME.admin && i > 0 ? `<button data-mv="up" data-id="${esc(x.id)}" aria-label="Move up">Up</button>` : ''}${ME.admin && i < wait.length - 1 ? `<button data-mv="down" data-id="${esc(x.id)}" aria-label="Move down">Down</button>` : ''}
+        ${ME.admin || x.user === ME.user ? `<button data-cancel="${esc(x.id)}">Cancel</button>` : ''}</span></li>`).join('') + '</ol>');
+    }
+    const fails = (j.recent || []).filter(x => x.status === 'failed' && Date.now() / 1000 - (x.ended || 0) < 3600);
+    fails.forEach(x => out.push(`<p class="msg err">${esc(x.title)} for ${esc(x.uname)} did not start: ${esc(x.msg)}</p>`));
+    $('qBox').innerHTML = out.join(''); $('qBox').hidden = !out.length;
+  }
+  $('qBox').onclick = async e => {
+    const c = e.target.closest('button[data-clear]'), x = e.target.closest('button[data-cancel]'), m = e.target.closest('button[data-mv]');
+    let j = null;
+    if (c) j = await postJ('/api/queue/clear', { printer: c.dataset.clear });
+    if (x) j = await postJ('/api/queue/cancel', { id: x.dataset.cancel });
+    if (m) j = await postJ('/api/queue/move', { id: m.dataset.id, dir: m.dataset.mv });
+    if (j && j.ok) drawQueue(j); else if (j) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; }
+  };
+  loadMe();
   let startTab = 'lib'; try { startTab = localStorage.getItem('pocketSlicer.tab') || 'lib'; } catch (e) {}
   setTimeout(() => show(startTab), 0);
 }

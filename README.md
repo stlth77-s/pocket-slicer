@@ -95,6 +95,27 @@ download `/ca.mobileconfig` on another device and AirDrop it to the iPhone or iP
 - **Make a leg spacer** (in My prints) builds the slip-on furniture-leg cup from a tube size and gap and adds it as a new item.
 - To remove something, delete its folder from `library/` over SMB.
 
+## Settings (gear icon)
+
+- The first time, the gear asks for a grown-up name and PIN (4 to 8 digits). The PIN protects Settings and
+  deleting from My prints. Grown-ups pick their name and enter the PIN; kids just tap their name.
+- **People:** add kids, set priority (High, Normal, Low), and turn searching Printables or printing on or off
+  per person. Tick Grown-up to give someone a PIN of their own.
+- **Content filter:** the words that hide Printables results (name or summary). Paid and adult-flagged models
+  are always hidden.
+- **Printers:** the addresses the print queue uses. They override `--printer` and `--neptune4`.
+- Stored in `settings.json` in the SMB folder (PINs are salted hashes).
+
+## Print queue
+
+- **Print it!** (and **Print now** in the Slicer) add the print to a queue. A print starts as soon as the printer
+  is free; when several wait, higher priority goes first, then first come first served.
+- After a print finishes, the next one waits until someone takes the part off and taps **Bed is clear**, so a
+  print never starts on top of a finished part.
+- Anyone can cancel their own waiting print; grown-ups can cancel any and move prints up or down.
+  A print that is already running is stopped on the printer itself.
+- The queue is saved in `queue/` in the SMB folder and survives restarts and updates.
+
 ## Updates
 
 The app's **Check for updates** button (bottom of the page) installs a newer version from GitHub
