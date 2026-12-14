@@ -746,7 +746,14 @@ def collect_models(name, data):
     raise PrinterError("Add an .stl, .3mf or .zip file (the kind Printables gives you).")
 
 
-def lib_add(filename, data, printables_id="", title=""):
+def fetch_image(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (PocketSlicer home server)", "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*",
+                                               "Referer": "https://www.printables.com/"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read(8 * 1024 * 1024)
+
+
+def lib_add(filename, data, printables_id="", title="", image=""):
     items = collect_models(filename, data)
     with lib_lock:
         os.makedirs(LIB["dir"], exist_ok=True)
@@ -754,18 +761,27 @@ def lib_add(filename, data, printables_id="", title=""):
         d = mdir(mid)
         os.makedirs(d, exist_ok=True)
         meta = read_meta(mid) or {"id": mid, "name": title or os.path.splitext(safe_name(filename))[0], "added": int(time.time()), "files": {}}
+        if image.startswith(MEDIA) and not meta.get("image"):
+            meta["image"] = image
         if mid.startswith("p") and not meta.get("url"):
             try:
                 info = printables_model(printables_id)
                 meta.update(name=info["name"], url=info["url"], author=info["author"], license=info["license"])
                 if info["images"]:
-                    with urllib.request.urlopen(urllib.request.Request(info["images"][0], headers={"User-Agent": "PocketSlicer/1"}), timeout=20) as r:
-                        img = r.read(8 * 1024 * 1024)
+                    meta["image"] = info["images"][0]
+            except Exception as e:
+                log(f"could not get Printables details for {printables_id}: {e}")
+        if meta.get("image") and not meta.get("thumb"):
+            try:
+                img = fetch_image(meta["image"])
+                if img[:3] == b"\xff\xd8\xff" or img[:8] == b"\x89PNG\r\n\x1a\n" or img[8:12] == b"WEBP":
                     with open(os.path.join(d, "thumb.jpg"), "wb") as f:
                         f.write(img)
                     meta["thumb"] = "thumb.jpg"
+                else:
+                    log(f"Printables picture for {mid} was not an image; the app will show it from Printables instead")
             except Exception as e:
-                log(f"could not get Printables details for {printables_id}: {e}")
+                log(f"could not save the Printables picture for {mid} ({e}); the app will show it from Printables instead")
         added = []
         for n, b in items:
             base, k = n, 2
@@ -780,6 +796,31 @@ def lib_add(filename, data, printables_id="", title=""):
     return {"ok": True, "id": mid, "files": added, "name": meta["name"]}
 
 
+backfilled = set()
+
+
+def backfill(mid):
+    """Get the Printables photo for a model added before photos were kept."""
+    try:
+        info = printables_model(mid[1:])
+        with lib_lock:
+            meta = read_meta(mid)
+            if not meta or not info["images"]:
+                return
+            meta["image"] = info["images"][0]
+            meta.setdefault("author", info["author"]); meta.setdefault("url", info["url"])
+            try:
+                img = fetch_image(meta["image"])
+                if img[:3] == b"\xff\xd8\xff" or img[:8] == b"\x89PNG\r\n\x1a\n" or img[8:12] == b"WEBP":
+                    open(os.path.join(mdir(mid), "thumb.jpg"), "wb").write(img)
+                    meta["thumb"] = "thumb.jpg"
+            except Exception as e:
+                log(f"could not save the Printables picture for {mid} ({e})")
+            write_meta(mid, meta)
+    except Exception as e:
+        log(f"could not look up {mid} on Printables ({e})")
+
+
 def lib_list():
     out = []
     if not os.path.isdir(LIB["dir"]):
@@ -789,6 +830,9 @@ def lib_list():
         if not meta:
             continue
         d = mdir(mid)
+        if mid.startswith("p") and not meta.get("image") and mid not in backfilled:
+            backfilled.add(mid)
+            threading.Thread(target=backfill, args=(mid,), daemon=True).start()
         files = []
         for n in sorted(meta.get("files", {})):
             if not os.path.exists(os.path.join(d, n)):
@@ -804,7 +848,9 @@ def lib_list():
             files.append({"name": n, "sliced": sliced})
         if files:
             out.append({"id": mid, "name": meta.get("name"), "author": meta.get("author", ""), "url": meta.get("url", ""),
-                        "thumb": meta.get("thumb") or ("thumb.png" if os.path.exists(os.path.join(d, "thumb.png")) else ""),
+                        "thumb": (meta.get("thumb") if meta.get("thumb") and os.path.exists(os.path.join(d, meta["thumb"])) else "")
+                                 or ("thumb.png" if os.path.exists(os.path.join(d, "thumb.png")) else ""),
+                        "image": meta.get("image", ""),
                         "added": meta.get("added", 0), "files": files})
     out.sort(key=lambda m: -m["added"])
     return out
@@ -1012,15 +1058,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             what = self.path.split("?")[0][len("/api/library/"):]
             if what == "add":
-                return self._json(lib_add(h("X-Name"), self._body(), h("X-Printables"), h("X-Title")))
+                return self._json(lib_add(h("X-Name"), self._body(), h("X-Printables"), h("X-Title"), h("X-Image")))
             if what == "thumb":
                 mid = h("X-Id")
                 img = self._body(4 * 1024 * 1024)
                 if not img.startswith(b"\x89PNG") or not read_meta(mid):
                     raise PrinterError("Bad picture.")
-                meta = read_meta(mid)
-                if not meta.get("thumb"):
-                    open(os.path.join(mdir(mid), "thumb.png"), "wb").write(img)
+                open(os.path.join(mdir(mid), "thumb.png"), "wb").write(img)
                 return self._json({"ok": True})
             if what == "gcode":
                 info = json.loads(h("X-Info") or "{}")
