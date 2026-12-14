@@ -92,6 +92,7 @@ download `/ca.mobileconfig` on another device and AirDrop it to the iPhone or iP
 - **My prints** is the `library/` folder in the SMB share, one folder per model. Each file shows
   **Needs slicing** or **Ready to print**. **Slice it** slices for the Centauri Carbon with the Slicer tab's
   current settings and saves the G-code next to the model in `gcode/`. **Print it!** sends that G-code.
+- **Make a leg spacer** (in My prints) builds the slip-on furniture-leg cup from a tube size and gap and adds it as a new item.
 - To remove something, delete its folder from `library/` over SMB.
 
 ## Updates

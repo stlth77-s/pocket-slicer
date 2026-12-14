@@ -81,7 +81,7 @@ header h1{font-size:clamp(32px,8vw,48px)}header p{margin:4px 0 0;font-size:15px;
 </div></section>
 
 <section id="vLib" class="kid" hidden aria-label="My prints"><div class="wrap">
-  <div class="libhead"><h2>My prints</h2><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div>
+  <div class="libhead"><h2>My prints</h2><div class="acts"><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
   <p class="msg" id="lMsg" role="status"></p>
   <div class="grid lib" id="libGrid"></div>
   <p id="libEmpty" hidden>Nothing here yet. Tap <b>Find</b>, pick something fun, and add it.</p>
@@ -95,6 +95,21 @@ header h1{font-size:clamp(32px,8vw,48px)}header p{margin:4px 0 0;font-size:15px;
   <div class="acts"><a class="btn go" id="shGet" target="_blank" rel="noopener">Get it on Printables</a><label class="btn">Add the file I downloaded<input type="file" id="shAdd" class="vh"></label></div>
   <p class="msg" id="shMsg" role="status"></p>
   <details><summary>Files in this model</summary><ul id="shFiles"></ul></details>
+</div></div>
+
+<div id="spSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="spName"><div class="sheetIn">
+  <button class="x" id="spClose">Close</button>
+  <h2 id="spName">Make a leg spacer</h2>
+  <p class="hint">A cup that slips over the bottom of a square furniture leg and lifts it off the floor.</p>
+  <div>
+    <div class="f"><label for="g_tube">Leg tube size<small>Square, inches. 1 1/2 or 1.5</small></label><input id="g_tube" data-k inputmode="decimal" value="1 1/2"></div>
+    <div class="f"><label for="g_lift">Gap to fill<small>Inches. 5/16 or 0.3125</small></label><input id="g_lift" data-k inputmode="decimal" value="5/16"></div>
+    <div class="f"><label for="g_clr">Fit clearance<small>mm per side</small></label><input id="g_clr" data-k type="number" step="0.05" min="0" value="0.3"></div>
+    <div class="f"><label for="g_wall">Cup wall<small>mm</small></label><input id="g_wall" data-k type="number" step="0.5" min="1" value="3"></div>
+    <div class="f"><label for="g_sleeve">Cup height above floor<small>mm, 0 for a flat pad</small></label><input id="g_sleeve" data-k type="number" step="1" min="0" value="12"></div>
+  </div>
+  <div class="acts"><button class="go" id="gMake">Add it to My prints</button></div>
+  <p class="msg" id="spMsg" role="status"></p>
 </div></div>
 
 <div id="vSlicer">
@@ -121,16 +136,7 @@ main .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,34
 <main><div class="wrap">
 <section aria-labelledby="h-src">
   <h2 id="h-src">Model</h2>
-  <div class="seg" role="group" aria-label="Source"><button id="sGen" aria-pressed="true">Leg spacer maker</button><button id="sStl" aria-pressed="false">Open STL</button></div>
-  <div id="pGen">
-    <div class="f"><label for="g_tube">Leg tube size<small>Square, inches. 1 1/2 or 1.5</small></label><input id="g_tube" data-k inputmode="decimal" value="1 1/2"></div>
-    <div class="f"><label for="g_lift">Gap to fill<small>Inches. 5/16 or 0.3125</small></label><input id="g_lift" data-k inputmode="decimal" value="5/16"></div>
-    <div class="f"><label for="g_clr">Fit clearance<small>mm per side</small></label><input id="g_clr" data-k type="number" step="0.05" min="0" value="0.3"></div>
-    <div class="f"><label for="g_wall">Cup wall<small>mm</small></label><input id="g_wall" data-k type="number" step="0.5" min="1" value="3"></div>
-    <div class="f"><label for="g_sleeve">Cup height above floor<small>mm, 0 for a flat pad</small></label><input id="g_sleeve" data-k type="number" step="1" min="0" value="12"></div>
-    <div class="row"><button class="go" id="gMake">Make spacer</button></div>
-  </div>
-  <div id="pStl" hidden>
+  <div id="pStl">
     <label class="drop" id="drop">Tap to choose an STL file<input type="file" id="file" accept=".stl,model/stl,application/sla,application/octet-stream"></label>
   </div>
   <p class="msg" id="mInfo"></p>
@@ -8440,13 +8446,7 @@ function setBase(t, nm) { base = PS.normalize(t); name = nm; place(); }
 function stale() { result = null; gtext = ''; $('save').disabled = $('copy').disabled = true; $('vLayers').disabled = true; $('stats').hidden = true;
   if (base) $('mOut').textContent = 'Ready to slice.'; if (view === 'layers') setView('model'); }
 $('copies').addEventListener('change', place); $('scale').addEventListener('change', place);
-$('gMake').onclick = () => {
-  const tube = frac($('g_tube').value) * 25.4, lift = frac($('g_lift').value) * 25.4, clr = +$('g_clr').value, wall = +$('g_wall').value, sleeve = +$('g_sleeve').value;
-  if (!(tube > 5 && lift > .3 && wall > .5 && clr >= 0 && sleeve >= 0)) { $('mInfo').className = 'msg err'; $('mInfo').textContent = 'Check the sizes: tube and gap must be numbers like 1 1/2 and 5/16.'; return; }
-  setBase(PS.spacer({ tube, lift, clr, wall, sleeve }), `Spacer ${$('g_tube').value}in tube, ${$('g_lift').value}in lift`);
-};
-const src = s => { $('sGen').setAttribute('aria-pressed', s === 'gen'); $('sStl').setAttribute('aria-pressed', s === 'stl'); $('pGen').hidden = s !== 'gen'; $('pStl').hidden = s !== 'stl'; };
-$('sGen').onclick = () => src('gen'); $('sStl').onclick = () => src('stl');
+
 $('file').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   try { setBase(PS.parseSTL(await f.arrayBuffer()), f.name.replace(/\.stl$/i, '')); }
@@ -8674,12 +8674,27 @@ if (LAN) {
     } catch (err) { say(err.message, true); }
     finally { row.querySelectorAll('button').forEach(x => x.disabled = false); }
   };
+  /* leg spacer maker: builds the cup here and adds it to My prints */
+  $('spOpen').onclick = () => { $('spMsg').textContent = ''; $('spSheet').hidden = false; };
+  $('spClose').onclick = () => { $('spSheet').hidden = true; };
+  $('spSheet').onclick = e => { if (e.target === $('spSheet')) $('spSheet').hidden = true; };
+  $('gMake').onclick = async () => {
+    const tube = frac($('g_tube').value) * 25.4, lift = frac($('g_lift').value) * 25.4, clr = +$('g_clr').value, wall = +$('g_wall').value, sleeve = +$('g_sleeve').value;
+    const say = (t, bad) => { $('spMsg').className = 'msg' + (bad ? ' err' : ''); $('spMsg').textContent = t; };
+    if (!(tube > 5 && lift > .3 && wall > .5 && clr >= 0 && sleeve >= 0)) { say('Check the sizes: tube and gap must be numbers like 1 1/2 and 5/16.', true); return; }
+    const stl = PS.toSTL(PS.spacer({ tube, lift, clr, wall, sleeve }));
+    const fn = `Leg_spacer_${tube.toFixed(1)}mm_tube_${lift.toFixed(1)}mm_lift.stl`, title = `Leg spacer: ${$('g_tube').value.trim()} in tube, ${$('g_lift').value.trim()} in lift`;
+    $('gMake').disabled = true; say('Adding…');
+    const j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(fn), 'X-Title': enc(title) }, body: new Blob([stl]) });
+    $('gMake').disabled = false;
+    if (!j.ok) { say(j.message, true); return; }
+    say('Added to My prints.'); setTimeout(() => { $('spSheet').hidden = true; loadLib(); }, 700);
+  };
   let startTab = 'lib'; try { startTab = localStorage.getItem('pocketSlicer.tab') || 'lib'; } catch (e) {}
   setTimeout(() => show(startTab), 0);
 }
 
-/* start with the spacer from the bunk-bed job */
-$('gMake').click();
+$('mInfo').textContent = LAN ? 'Open an STL file, or pick something in My prints and tap Open in slicer.' : 'Open an STL file to start.';
 }
 </script>
 </body>
