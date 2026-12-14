@@ -608,14 +608,14 @@ def search_printables(q, offset=0):
 def printables_model(mid):
     d = printables("""query M($id: ID!) { model: print(id: $id) {
         id name slug summary nsfw premium price user { publicUsername } license { name abbreviation }
-        images { filePath } stls { id name fileSize } } }""", {"id": mid})
+        image { filePath } images { filePath } stls { id name fileSize } } }""", {"id": mid})
     m = d.get("model")
     if not m or not kid_ok(m):
         raise PrinterError("That model is not available here.")
     return {"ok": True, "id": str(m["id"]), "name": m.get("name") or "", "summary": m.get("summary") or "",
             "author": (m.get("user") or {}).get("publicUsername") or "",
             "license": ((m.get("license") or {}).get("name") or ""),
-            "images": [MEDIA + i["filePath"] for i in (m.get("images") or [])[:6] if i.get("filePath")],
+            "images": [MEDIA + i["filePath"] for i in ([m.get("image")] + (m.get("images") or [])[:5]) if i and i.get("filePath")],
             "files": [{"name": f.get("name"), "size": f.get("fileSize")} for f in m.get("stls") or []],
             "url": f"https://www.printables.com/model/{m['id']}-{m.get('slug') or ''}"}
 
@@ -768,7 +768,7 @@ def lib_add(filename, data, printables_id="", title="", image=""):
                 info = printables_model(printables_id)
                 meta.update(name=info["name"], url=info["url"], author=info["author"], license=info["license"])
                 if info["images"]:
-                    meta["image"] = info["images"][0]
+                    meta["image"] = info["images"][0]; meta["photo_v"] = 2
             except Exception as e:
                 log(f"could not get Printables details for {printables_id}: {e}")
         if meta.get("image") and not meta.get("thumb"):
@@ -807,7 +807,7 @@ def backfill(mid):
             meta = read_meta(mid)
             if not meta or not info["images"]:
                 return
-            meta["image"] = info["images"][0]
+            meta["image"] = info["images"][0]; meta["photo_v"] = 2
             meta.setdefault("author", info["author"]); meta.setdefault("url", info["url"])
             try:
                 img = fetch_image(meta["image"])
@@ -830,7 +830,7 @@ def lib_list():
         if not meta:
             continue
         d = mdir(mid)
-        if mid.startswith("p") and not meta.get("image") and mid not in backfilled:
+        if mid.startswith("p") and not meta.get("thumb") and meta.get("photo_v") != 2 and mid not in backfilled:
             backfilled.add(mid)
             threading.Thread(target=backfill, args=(mid,), daemon=True).start()
         files = []
@@ -848,8 +848,8 @@ def lib_list():
             files.append({"name": n, "sliced": sliced})
         if files:
             out.append({"id": mid, "name": meta.get("name"), "author": meta.get("author", ""), "url": meta.get("url", ""),
-                        "thumb": (meta.get("thumb") if meta.get("thumb") and os.path.exists(os.path.join(d, meta["thumb"])) else "")
-                                 or ("thumb.png" if os.path.exists(os.path.join(d, "thumb.png")) else ""),
+                        "thumb": meta.get("thumb") if meta.get("thumb") and os.path.exists(os.path.join(d, meta["thumb"])) else "",
+                        "drawn": os.path.exists(os.path.join(d, "thumb.png")),
                         "image": meta.get("image", ""),
                         "added": meta.get("added", 0), "files": files})
     out.sort(key=lambda m: -m["added"])

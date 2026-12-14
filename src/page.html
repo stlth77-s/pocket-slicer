@@ -526,26 +526,34 @@ if (LAN) {
     const j = await getJ('/api/library');
     if (!j.ok) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; return; }
     libItems = j.items; $('libEmpty').hidden = !!libItems.length;
-    $('libGrid').innerHTML = libItems.map(m => `<article class="card lc" data-mid="${esc(m.id)}">${m.thumb ? `<img loading="lazy" src="/library/${enc(m.id)}/${enc(m.thumb)}?v=${m.files.length}" alt="">` : m.image ? `<img loading="lazy" src="${esc(m.image)}" alt="" referrerpolicy="no-referrer">` : '<span class="ph"></span>'}
+    $('libGrid').innerHTML = libItems.map(m => `<article class="card lc" data-mid="${esc(m.id)}">${m.thumb ? `<img loading="lazy" src="/library/${enc(m.id)}/${enc(m.thumb)}" alt="">` : m.image ? `<img loading="lazy" src="${esc(m.image)}" alt="" referrerpolicy="no-referrer">` : m.drawn ? `<img loading="lazy" src="/library/${enc(m.id)}/thumb.png" alt="">` : '<span class="ph"></span>'}
       <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}
       ${m.files.map(f => { const s = f.sliced.cc; return `<div class="frow" data-mid="${esc(m.id)}" data-f="${esc(f.name)}">
         ${m.files.length > 1 ? `<span class="fn">${esc(f.name)}</span>` : ''}
         ${s ? `<span class="badge ready">Ready to print · ${esc(PS.fmtTime(s.time).replace(/ \d+s$/, ''))}</span>` : '<span class="badge todo">Needs slicing</span>'}
         <div class="acts">${s ? '<button class="go" data-a="print">Print it!</button>' : '<button class="go" data-a="slice">Slice it</button>'}${s ? '<button data-a="slice">Slice again</button>' : ''}<button data-a="open">Open in slicer</button></div>
         <p class="msg" role="status"></p></div>`; }).join('')}</div></article>`).join('');
-    $('libGrid').querySelectorAll('.lc img').forEach(im => im.addEventListener('error', () => {
-      const m = libItems.find(x => x.id === im.closest('.lc').dataset.mid); if (m) { m.thumb = ''; m.image = ''; }
-      const ph = document.createElement('span'); ph.className = 'ph'; im.replaceWith(ph); previews();
-    }, { once: true }));
+    $('libGrid').querySelectorAll('.lc img').forEach(im => {
+      const fail = () => {
+        const m = libItems.find(x => x.id === im.closest('.lc').dataset.mid);
+        if (m && m.image && m.drawn && !im.src.includes('/thumb.png')) { m.image = ''; im.src = `/library/${enc(m.id)}/thumb.png`; im.addEventListener('error', fail, { once: true }); return; }
+        if (m) { m.thumb = ''; m.image = ''; m.drawn = false; }
+        const ph = document.createElement('span'); ph.className = 'ph'; im.replaceWith(ph); previews();
+      };
+      im.addEventListener('error', fail, { once: true });
+      if (im.complete && !im.naturalWidth && im.getAttribute('loading') !== 'lazy') fail();
+    });
     previews();
   };
   /* draw a 3D preview for library items that have no picture, one at a time, without touching the Slicer tab */
-  let previewing = false;
+  let previewing = false, again = false;
   async function previews() {
-    if (previewing) return; previewing = true;
+    if (previewing) { again = true; return; }       /* a photo that fails mid-run gets picked up on the next pass */
+    previewing = true;
     try {
+      do { again = false;
       for (const m of libItems) {
-        if (m.thumb || m.image || m.noPreview) continue;
+        if (m.thumb || m.image || m.drawn || m.noPreview) continue;
         try {
           const r = await fetch(`/library/${enc(m.id)}/${enc(m.files[0].name)}`); if (!r.ok) throw new Error();
           const t = PS.normalize(PS.parseSTL(await r.arrayBuffer())), BD = PR().bed;
@@ -556,11 +564,12 @@ if (LAN) {
           const bin = atob(b64), arr = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
           const j = await getJ('/api/library/thumb', { method: 'POST', headers: { 'X-Id': m.id }, body: arr });
           if (!j.ok) throw new Error();
-          m.thumb = 'thumb.png';
+          m.drawn = true;
           const card = $('libGrid').querySelector(`.lc[data-mid="${CSS.escape(m.id)}"] .ph`);
           if (card) { const im = document.createElement('img'); im.alt = ''; im.src = `/library/${enc(m.id)}/thumb.png?t=${Date.now()}`; card.replaceWith(im); }
         } catch (e) { m.noPreview = true; }
       }
+      } while (again);
     } finally { previewing = false; }
   }
   async function loadInto(mid, f) {
@@ -587,7 +596,7 @@ if (LAN) {
       const info = { time: g.time, grams: g.grams, layers: g.layers, settings: `${$('lh').value} mm layers, ${$('infill').value}% infill, ${$('mat').selectedOptions[0].text}` };
       const j = await getJ('/api/library/gcode', { method: 'POST', headers: { 'X-Id': mid, 'X-File': enc(f), 'X-Printer': 'cc', 'X-Info': enc(JSON.stringify(info)) }, body: gtext });
       if (!j.ok) { say(j.message, true); return; }
-      if (item && !item.thumb) {
+      if (item && !item.thumb && !item.drawn) {
         const bin = atob(thumb()), arr = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
         await getJ('/api/library/thumb', { method: 'POST', headers: { 'X-Id': mid }, body: arr });
       }
