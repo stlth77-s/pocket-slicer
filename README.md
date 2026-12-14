@@ -63,3 +63,19 @@ Tell Chrome to trust it once:
 
 The app opens full screen with its own icon. It keeps a copy of the page, so slicing still works
 when the server is down; checking and sending to printers needs the server.
+
+## Install on iPhone and iPad (Safari)
+
+No setting is needed on Apple devices.
+
+1. Open `http://192.168.1.27:8765` in **Safari** (not Chrome) on the home Wi-Fi.
+2. Tap **Share** (the square with an arrow) > **Add to Home Screen** > **Add**.
+
+It opens full screen with its own icon. On iPhone and iPad the offline copy is not available,
+because Safari only allows it on secure (https) addresses, so the server must be running.
+Saved G-code and STL files go to the Files app's Downloads folder.
+
+## Updates
+
+The app's **Check for updates** button (bottom of the page) installs a newer version from GitHub
+right away and reloads. The server also checks on its own every 15 minutes.

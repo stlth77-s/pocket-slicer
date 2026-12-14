@@ -9,10 +9,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0f0d,#eaf6ef);--em:#00a86b;--emd:light-dark(#007a4e,#3fd69a);--pk:light-dark(#ffd6e0,#4a1f2c);--pki:light-dark(#5a1026,#ffd6e0);--line:light-dark(#0b0f0d22,#eaf6ef26);--card:light-dark(#f4f7f5,#0a2118)}
+:root{color-scheme:light dark;--bg:#fff;--ink:#0b0f0d;--em:#00a86b;--emd:#007a4e;--pk:#ffd6e0;--pki:#5a1026;--line:#0b0f0d22;--card:#f4f7f5}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#04140d;--ink:#eaf6ef;--emd:#3fd69a;--pk:#4a1f2c;--pki:#ffd6e0;--line:#eaf6ef26;--card:#0a2118}}
+:root[data-theme=dark]{--bg:#04140d;--ink:#eaf6ef;--emd:#3fd69a;--pk:#4a1f2c;--pki:#ffd6e0;--line:#eaf6ef26;--card:#0a2118}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,-apple-system,sans-serif;overflow-x:hidden;-webkit-text-size-adjust:100%}
 h1,h2{font-weight:800;line-height:1.05;margin:0}h2{font-size:22px;margin-bottom:12px}
 .wrap{max-width:1240px;margin:0 auto;padding:0 16px}
 button,select,input{font:inherit;font-size:16px;color:inherit}
@@ -125,10 +127,11 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
 </div></section>
 
 <style>
-.how .wrap{padding-block:26px 40px}.how ol{margin:0;padding-left:1.3em;display:grid;gap:10px;max-width:70ch}
+.how .wrap{padding-block:26px 40px}.upd{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 0 22px;margin-bottom:22px;border-bottom:1px solid var(--line);font-size:15px}.upd .msg{margin:0;width:100%}.how ol{margin:0;padding-left:1.3em;display:grid;gap:10px;max-width:70ch}
 .how p{max-width:70ch;font-size:15px}
 </style>
 <section class="how" aria-labelledby="h-how"><div class="wrap">
+  <div class="upd" id="updRow" hidden><span id="ver">Version</span><button id="updBtn">Check for updates</button><span class="msg" id="updMsg" role="status"></span></div>
   <h2 id="h-how">Send it to the printer from your phone</h2>
   <ol id="lanHow" hidden>
     <li>Enter the printer's IP address once, from its Network screen. The app remembers it.</li>
@@ -141,7 +144,7 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
     <li>Enter the printer's IP address once (from its Network screen). The app remembers it.</li>
     <li>With your phone on the same Wi-Fi, tap <b>Open printer page</b>, upload the .gcode file there and start the print.</li>
   </ol>
-  <p>This slicer covers walls, solid top and bottom, grid or line infill, brim and copies. It does not make supports, so print parts that stand on a flat face with no big overhangs. The start and end G-code follow Elegoo's Centauri Carbon profile.</p>
+  <p>This slicer covers walls, solid top and bottom, grid or line infill, brim and copies. It does not make supports, so print parts that stand on a flat face with no big overhangs. The start and end G-code for each printer follow Elegoo's own profiles.</p>
 </div></section>
 
 <script>/*******************************************************************************
@@ -8229,7 +8232,7 @@ if (typeof module !== 'undefined') module.exports = PS;
 {
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
-let placedWind = 1, base = null, name = 'spacer', placed = null, result = null, gtext = '', view = 'model', yaw = -0.7, pitch = 0.95, dl = null;
+let scratch = null, placedWind = 1, base = null, name = 'spacer', placed = null, result = null, gtext = '', view = 'model', yaw = -0.7, pitch = 0.95, dl = null;
 
 /* ---- settings memory ---- */
 const KEY = 'pocketSlicer.v1';
@@ -8326,7 +8329,7 @@ function drawModel(fast) {
       if (d <= zb[o]) continue; zb[o] = d; const q = o * 4; px[q] = r; px[q + 1] = g; px[q + 2] = bl; px[q + 3] = 255;
     }
   }
-  const oc = new OffscreenCanvas(W, H); oc.getContext('2d').putImageData(img, 0, 0); ctx.drawImage(oc, 0, 0);
+  const oc = scratch || (scratch = document.createElement('canvas')); oc.width = W; oc.height = H; oc.getContext('2d').putImageData(img, 0, 0); ctx.drawImage(oc, 0, 0);
 }
 const COL = { outer: '#e0457b', inner: '#00a86b', solid: null, sparse: '#9aa59f', brim: '#c9a227' };
 function drawLayer() {
@@ -8413,20 +8416,44 @@ $('slice').onclick = async () => {
   finally { btn.disabled = false; setTimeout(() => { $('bar').hidden = true; bar.style.width = '0'; }, 600); }
 };
 const fname = () => (name.replace(/[^A-Za-z0-9 _.-]+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'model') + '_' + { cc: 'CC', n4max: 'N4Max', n3pro: 'N3Pro' }[$('printer').value];
+const serverSave = async (data, fn) => {
+  try { const j = await (await fetch('/api/keep', { method: 'POST', headers: { 'X-Name': fn }, body: data })).json();
+    if (!j.ok) throw new Error(j.message); location.href = '/api/file/' + j.id; return true; }
+  catch (e) { $('mOut').textContent = 'Could not save: ' + e.message; return false; } };
 const blobSave = (data, fn) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = fn; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
 $('save').onclick = async () => {
-  if (LAN && gtext) { blobSave(gtext, fname() + '.gcode'); return; }
+  if (LAN && gtext) { serverSave(gtext, fname() + '.gcode'); return; }
   if (!gtext || !dl) return;
   try { await dl.save({ filename: fname() + '.gcode.txt', data: gtext }); $('mOut').textContent = $('openP').getAttribute('aria-disabled') === 'false' ? 'Saved. Rename it to end in .gcode, then tap Open printer page and upload it.' : 'Saved. Rename it to end in .gcode, then add your printer address above to open its upload page.'; printerLink(); }
   catch (e) { $('mOut').textContent = e && e.code === 'declined' ? 'Save cancelled.' : e && e.code === 'host_unavailable' ? 'This app view cannot save files. Open the page in your phone browser instead.' : 'Could not save: ' + (e && e.message || e); }
 };
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(gtext); $('mOut').textContent = 'G-code copied.'; } catch (e) { $('mOut').textContent = 'Copy was blocked here.'; } };
 $('sStlSave').onclick = async () => {
-  if (LAN && placed) { blobSave(PS.toSTL(placed), fname() + '.stl'); return; }
+  if (LAN && placed) { serverSave(PS.toSTL(placed), fname() + '.stl'); return; }
   if (!placed || !dl) return;
   try { await dl.save({ filename: fname() + '.stl', data: new Blob([PS.toSTL(placed)]) }); } catch (e) { if (e && e.code !== 'declined') $('mInfo').textContent = 'Could not save the STL.'; }
 };
 if (LAN && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (IOS) $('file').removeAttribute('accept');           /* iOS greys out .stl when the type is listed */
+if (LAN) {
+  const um = (t, bad) => { $('updMsg').textContent = t; $('updMsg').className = 'msg' + (bad ? ' err' : ''); };
+  let build = '';
+  fetch('/api/version').then(r => r.json()).then(j => { build = j.build; $('ver').textContent = 'Version ' + build; $('updRow').hidden = false; }).catch(() => {});
+  $('updBtn').onclick = async () => {
+    $('updBtn').disabled = true; um('Checking GitHub for a new version…');
+    try {
+      const j = await (await fetch('/api/update', { method: 'POST' })).json();
+      if (!j.updated) { um(j.message, !j.ok); $('updBtn').disabled = false; return; }
+      um('Installing ' + j.build + '. The app reloads in a few seconds.');
+      for (let k = 0; k < 40; k++) {
+        await new Promise(r => setTimeout(r, 1500));
+        try { const v = await (await fetch('/api/version', { cache: 'no-store' })).json(); if (v.build !== build) { location.reload(); return; } } catch (e) {}
+      }
+      um('The update is taking longer than expected. Reload the app in a minute.', true); $('updBtn').disabled = false;
+    } catch (e) { um('Could not reach the Pocket Slicer server.', true); $('updBtn').disabled = false; }
+  };
+}
 if (LAN) { dl = { lan: true }; } else (async () => {
   for (let k = 0; k < 40 && !(window.claude && window.claude.use); k++) await new Promise(r => setTimeout(r, 100));
   try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }

@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE_B64 = "__PAGE__"
 BUILD = "__BUILD__"
-ICONS = {"/icon-192.png": "__ICON192__", "/icon-512.png": "__ICON512__"}
+ICONS = {"/icon-192.png": "__ICON192__", "/icon-512.png": "__ICON512__", "/apple-touch-icon.png": "__ICON180__"}
 MANIFEST = json.dumps({
     "name": "Pocket Slicer", "short_name": "Slicer", "id": "/", "start_url": "/", "scope": "/",
     "display": "standalone", "orientation": "portrait", "background_color": "#04140d", "theme_color": "#00a86b",
@@ -416,30 +416,52 @@ def mr_print(ip, name, data, start):
 
 
 # ---------------------------------------------------------------- self-update
-def updater(url, minutes):
-    """Every few minutes, fetch the newest pocket_slicer.py; if it differs, swap it in and restart in place."""
+def fetch_update(url):
+    """Newest pocket_slicer.py from GitHub if it differs from the running file, else None."""
     import urllib.request
+    with urllib.request.urlopen(url + "?t=" + str(int(time.time())), timeout=30) as r:
+        new = r.read()
+    if new == open(os.path.abspath(sys.argv[0]), "rb").read():
+        return None
+    compile(new, "pocket_slicer.py", "exec")              # never swap in a broken file
+    return new
+
+
+def build_of(src):
+    m = re.search(rb'^BUILD = "([^"]*)"', src, re.M)
+    return m.group(1).decode() if m else "new version"
+
+
+def install_update(new, wait=True):
+    """Swap in the new file and restart in place. Returns False if a job is being sent and wait is False."""
+    if not print_lock.acquire(blocking=wait):
+        return False
     me = os.path.abspath(sys.argv[0])
+    try:
+        with open(me + ".new", "wb") as f:
+            f.write(new)
+        os.replace(me + ".new", me)
+    except OSError:
+        print_lock.release()
+        raise
+    log(f"Installing {build_of(new)} from GitHub. Restarting.")
+    sys.stdout.flush()
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
+def updater(url, minutes):
     while True:
         time.sleep(minutes * 60)
-        held = False
         try:
-            with urllib.request.urlopen(url + "?t=" + str(int(time.time())), timeout=30) as r:
-                new = r.read()
-            if new == open(me, "rb").read():
-                continue
-            compile(new, "pocket_slicer.py", "exec")          # never swap in a broken file
-            print_lock.acquire()                               # wait until no job is being sent
-            held = True
-            with open(me + ".new", "wb") as f:
-                f.write(new)
-            os.replace(me + ".new", me)
-            log("New version downloaded from GitHub. Restarting.")
-            os.execv(sys.executable, [sys.executable] + sys.argv)
-        except Exception as e:                                 # offline, GitHub down, bad file: keep running
-            if held:
-                print_lock.release()
+            new = fetch_update(url)
+            if new:
+                install_update(new)
+        except Exception as e:                             # offline, GitHub down, bad file: keep running
             log(f"update check skipped: {e}")
+
+
+kept = {}                                                  # short-lived files for downloads: id -> (time, name, bytes)
+
 
 # ---------------------------------------------------------------- web server
 class Handler(BaseHTTPRequestHandler):
@@ -463,7 +485,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             page = base64.b64decode(PAGE_B64).decode().replace(
-                "<!--LAN-->", f'<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#00a86b"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-192.png">'
+                "<!--LAN-->", f'<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#00a86b"><link rel="icon" href="/icon-192.png">'
+                f'<link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes">'
+                f'<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Slicer">'
+                f'<meta name="apple-mobile-web-app-status-bar-style" content="default">'
                 f'<meta name="pocket-lan" content="1"><meta name="pocket-printer" content="{self.server.printer or ""}"><meta name="pocket-n4" content="{self.server.n4 or ""}">')
             b = page.encode()
             self.send_response(200)
@@ -484,6 +509,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(b)
+        elif self.path.startswith("/api/file/"):
+            item = kept.get(self.path[10:])
+            if not item:
+                return self.send_error(404, "That file has expired. Save it again.")
+            _, name, data = item
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         elif self.path == "/api/version":
             self._json({"ok": True, "build": BUILD})
         elif self.path.startswith("/api/status"):
@@ -498,6 +534,31 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/api/update":
+            try:
+                new = fetch_update(self.server.update_url)
+            except Exception as e:
+                return self._json({"ok": False, "updated": False, "message": f"Could not check GitHub: {e}"})
+            if not new:
+                return self._json({"ok": True, "updated": False, "message": f"You have the latest version ({BUILD})."})
+            if print_lock.locked():
+                return self._json({"ok": False, "updated": False, "message": "A job is being sent to a printer. Try again when it finishes."})
+            self._json({"ok": True, "updated": True, "build": build_of(new)})
+            threading.Timer(0.5, install_update, args=(new, False)).start()
+            return
+        if self.path == "/api/keep":
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n < 300 * 1024 * 1024:
+                return self._json({"ok": False, "message": "Nothing to save."})
+            name = re.sub(r"[^A-Za-z0-9_.-]+", "_", self.headers.get("X-Name") or "pocket.gcode")[:90]
+            now = time.time()
+            for k in [k for k, v in kept.items() if now - v[0] > 1800]:
+                del kept[k]
+            while len(kept) >= 6:
+                del kept[min(kept, key=lambda k: kept[k][0])]
+            fid = uuid.uuid4().hex
+            kept[fid] = (now, name, self.rfile.read(n))
+            return self._json({"ok": True, "id": fid})
         if self.path != "/api/print":
             return self.send_error(404)
         try:
@@ -538,7 +599,7 @@ def main():
     ap.add_argument("--update-url", default=os.environ.get("UPDATE_URL", UPDATE_URL))
     a = ap.parse_args()
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), Handler)
-    srv.printer, srv.n4 = a.printer, a.neptune4
+    srv.printer, srv.n4, srv.update_url = a.printer, a.neptune4, a.update_url
     if a.update_minutes > 0:
         threading.Thread(target=updater, args=(a.update_url, a.update_minutes), daemon=True).start()
     log(f"Pocket Slicer {BUILD} on http://0.0.0.0:{a.port}  carbon={a.printer or '-'}  neptune4={a.neptune4 or '-'}  updates every {a.update_minutes:g} min" if a.update_minutes > 0 else f"Pocket Slicer {BUILD} on http://0.0.0.0:{a.port}  (auto-update off)")
