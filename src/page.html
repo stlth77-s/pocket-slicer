@@ -863,6 +863,7 @@ if (LAN) {
   $('mkOpen').onclick = async () => {
     mkSay(''); $('mkSheet').hidden = false; await loadMake();
     $('mkAI').hidden = !mkState.ai; $('mkAIoff').hidden = mkState.ai;
+    $('mkAIoff').textContent = mkState.ai_set ? 'One-photo models are made by a grown-up. Ask one to make it for you, or try a scan.' : 'One-photo models need a Meshy account. A grown-up can add it in Settings.';
     $('mkScan').hidden = !mkState.scanner; $('mkScanOff').hidden = mkState.scanner;
   };
   $('mkClose').onclick = () => { $('mkSheet').hidden = true; };
