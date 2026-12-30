@@ -312,7 +312,7 @@ def do_print(ip, name, data, start):
         p = Printer(ip)
         try:
             p.find_mainboard()
-            ack = p.request(128, {"Filename": name, "StartLayer": 0, "Calibration_switch": 1, "PrintPlatformType": 0,
+            ack = p.request(128, {"Filename": name, "StartLayer": 0, "Calibration_switch": 0, "PrintPlatformType": 0,
                                   "Tlp_Switch": 0, "slot_map": [], "path_prefix": "/local"}, timeout=10).get("Ack")
             if ack not in (0, None):
                 why = {1: "the printer is busy", 2: "the printer could not find the file", 3: "the file check failed",
