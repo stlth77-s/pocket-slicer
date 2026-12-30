@@ -154,5 +154,5 @@ Settings shows whether the scanner app is running.
 
 ## Updates
 
-The app's **Check for updates** button (bottom of the page) installs a newer version from GitHub
+The **Check for updates** button (top of Settings, under Close) installs a newer version from GitHub
 right away and reloads. The server also checks on its own every 15 minutes.

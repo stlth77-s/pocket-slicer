@@ -178,6 +178,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 
 <div id="setSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="setH"><div class="sheetIn set">
   <button class="x" id="setClose">Close</button>
+  <div class="upd" id="updRow" hidden><span id="ver">Version</span><button id="updBtn">Check for updates</button><span class="msg" id="updMsg" role="status"></span></div>
   <h2 id="setH">Settings</h2>
   <div id="setLocked" hidden>
     <p id="setupNote" hidden>Set up the grown-up account first. Your PIN protects Settings and deleting from My prints.</p>
@@ -283,7 +284,7 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
 </div></section>
 
 <style>
-.how .wrap{padding-block:26px 40px}#iosSetup{margin-bottom:26px;padding:16px;border-radius:14px;background:var(--card)}#iosSetup ol{margin-top:8px}#iosSetup a{color:var(--emd)}.upd{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 0 22px;margin-bottom:22px;border-bottom:1px solid var(--line);font-size:15px}.upd .msg{margin:0;width:100%}.how ol{margin:0;padding-left:1.3em;display:grid;gap:10px;max-width:70ch}
+.how .wrap{padding-block:26px 40px}#iosSetup{margin-bottom:26px;padding:16px;border-radius:14px;background:var(--card)}#iosSetup ol{margin-top:8px}#iosSetup a{color:var(--emd)}.upd{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:0 0 14px;border-bottom:1px solid var(--line);font-size:15px}.upd .msg{margin:0;width:100%}.how ol{margin:0;padding-left:1.3em;display:grid;gap:10px;max-width:70ch}
 .how p{max-width:70ch;font-size:15px}
 </style>
 <section class="how" aria-labelledby="h-how"><div class="wrap">
@@ -298,7 +299,6 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
       <li>Tap <b>Share → Add to Home Screen</b>.</li>
     </ol>
   </div>
-  <div class="upd" id="updRow" hidden><span id="ver">Version</span><button id="updBtn">Check for updates</button><span class="msg" id="updMsg" role="status"></span></div>
   <h2 id="h-how">Send it to the printer from your phone</h2>
   <ol id="lanHow" hidden>
     <li>Enter the printer's IP address once, from its Network screen. The app remembers it.</li>
