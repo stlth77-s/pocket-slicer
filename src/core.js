@@ -163,7 +163,9 @@ const PS = (() => {
   }
 
   const DEF = { lh: .2, first: .2, w: .45, walls: 4, top: 5, bottom: 5, infill: .3, pattern: 'grid', brim: 0, efc: .15,
-    nozzle: 220, bed: 60, fan: 100, maxvol: 21, retract: .8, rspeed: 40, zhop: .4, speed: 1, minLayer: 6, pla: true };
+    nozzle: 220, bed: 60, fan: 100, maxvol: 21, retract: .8, rspeed: 40, zhop: .4, speed: 1, minLayer: 6, pla: true, iron: false };
+  /* ironing: a last, nearly dry pass of the hot nozzle over the topmost surfaces */
+  const IRON = { sp: .15, flow: .1, v: 30 };
 
   async function slice(mesh, cfgIn, progress) {
     const cfg = { ...DEF, ...cfgIn }, b = bounds(mesh), H = b[5];
@@ -204,6 +206,18 @@ const PS = (() => {
       Li.solid = solid; Li.sparse = cfg.infill > 0 ? sparse : [];
       if (i % 8 === 0) { progress?.(.5 + .25 * i / n, 'Infill ' + (i + 1) + ' of ' + n); await tick(); }
     }
+    /* ironing: only surfaces with open sky above them, so the bottoms of pockets and holes are skipped */
+    if (cfg.iron) {
+      let cover = [];
+      for (let i = n - 1; i >= 0; i--) {
+        const Li = L[i];
+        let t = cover.length ? diff(Li.region, cover) : Li.region;
+        t = t.length ? off(off(t, -Li.w), Li.w * .5) : [];
+        Li.iron = t.filter(q => Math.abs(CL.Clipper.Area(q)) > 1e6);   // skip bits under 1 mm²
+        cover = union([...cover, ...islands(Li.region).map(e => e[0])]);
+        if (i % 8 === 0) { progress?.(.72 + .03 * (n - i) / n, 'Smoothing tops'); await tick(); }
+      }
+    }
     /* paths per layer */
     for (let i = 0; i < n; i++) {
       const Li = L[i], P = [];
@@ -219,6 +233,7 @@ const PS = (() => {
         if (cfg.pattern === 'grid') [45, 135].forEach(a => lines(Li.sparse, a, 2 * Li.sp / d).forEach(p => P.push({ t: 'sparse', p, c: 0 })));
         else lines(Li.sparse, ang, Li.sp / d).forEach(p => P.push({ t: 'sparse', p, c: 0 }));
       }
+      if (Li.iron) lines(Li.iron, (ang + 45) % 180, IRON.sp).forEach(p => P.push({ t: 'iron', p, c: 0 }));
       Li.paths = P;
       if (i % 8 === 0) { progress?.(.75 + .2 * i / n, 'Paths ' + (i + 1) + ' of ' + n); await tick(); }
     }
@@ -387,9 +402,9 @@ M84 X Y E`]; } },
       const area = (Li.w - h) * h + PI * h * h / 4, epm = area / FILA, vcap = Math.min(cfg.maxvol, P.maxvol) / area;
       let px = x, py = y;
       const travel = (tx, ty) => { const d = Math.hypot(tx - px, ty - py); if (d < .01) return; ops.push({ k: d > 2 ? 'tr' : 'tn', x: tx, y: ty, d }); px = tx; py = ty; };
-      const ext = (tx, ty, v) => { const d = Math.hypot(tx - px, ty - py); if (d < .005) return; ops.push({ k: 'ex', x: tx, y: ty, e: d * epm, v: Math.min(v, vcap), d }); px = tx; py = ty; };
+      const ext = (tx, ty, v, fl = 1) => { const d = Math.hypot(tx - px, ty - py); if (d < .005) return; ops.push({ k: 'ex', x: tx, y: ty, e: d * epm * fl, v: Math.min(v, vcap), d }); px = tx; py = ty; };
       /* order: loops first (rear seam), then infill nearest-neighbour */
-      const loops = Li.paths.filter(q => q.c), fills = Li.paths.filter(q => !q.c);
+      const loops = Li.paths.filter(q => q.c), fills = Li.paths.filter(q => !q.c && q.t !== 'iron'), irons = Li.paths.filter(q => q.t === 'iron');
       for (const q of loops) {
         const p = q.p.map(v => [v.X / SC, v.Y / SC]); let s = 0, best = -Infinity;
         p.forEach((v, j) => { const sc = v[1] - .001 * Math.abs(v[0] - P.bed[0] / 2); if (sc > best) { best = sc; s = j; } });
@@ -409,6 +424,18 @@ M84 X Y E`]; } },
         travel(p[0][0], p[0][1]); if (q.t !== lastT) { ops.push({ k: 'type', t: q.t }); lastT = q.t; }
         for (let j = 1; j < p.length; j++) ext(p[j][0], p[j][1], v);
       }
+      /* ironing goes last, after everything else on the layer, back and forth across the surface */
+      const ir = irons.map(q => q.p.map(v => [v.X / SC, v.Y / SC]));
+      if (ir.length) ops.push({ k: 'type', t: 'iron' });
+      while (ir.length) {
+        let bi = 0, br = false, bd = Infinity;
+        ir.forEach((p, j) => { const a = p[0], b = p[p.length - 1];
+          const da = (a[0] - px) ** 2 + (a[1] - py) ** 2, db = (b[0] - px) ** 2 + (b[1] - py) ** 2;
+          if (da < bd) { bd = da; bi = j; br = false; } if (db < bd) { bd = db; bi = j; br = true; } });
+        const p0 = ir.splice(bi, 1)[0], p = br ? p0.reverse() : p0;
+        travel(p[0][0], p[0][1]);
+        for (let j = 1; j < p.length; j++) ext(p[j][0], p[j][1], IRON.v, IRON.flow);
+      }
       /* layer time & slowdown */
       const mt = (d, v) => { const a = P.accel; return d > v * v / a ? d / v + v / a : 2 * Math.sqrt(d / a); };
       let lt = 0; for (const o of ops) if (o.k === 'ex') lt += mt(o.d, o.v); else if (o.d) lt += mt(o.d, V.travel) + (o.k === 'tr' ? .25 : 0);
@@ -420,7 +447,7 @@ M84 X Y E`]; } },
       if (i === 1) out.push(`M106 S${Math.round(cfg.fan * 2.55)}`);
       if (i === 0) out.push('M106 S0');
       for (const o of ops) {
-        if (o.k === 'type') { out.push(';TYPE:' + { outer: 'Outer wall', inner: 'Inner wall', solid: 'Solid infill', sparse: 'Sparse infill', brim: 'Brim' }[o.t]); continue; }
+        if (o.k === 'type') { out.push(';TYPE:' + { outer: 'Outer wall', inner: 'Inner wall', solid: 'Solid infill', sparse: 'Sparse infill', brim: 'Brim', iron: 'Ironing' }[o.t]); continue; }
         if (o.k === 'tr') {
           if (!retracted) { out.push(`G1 E-${P.retract} F${P.rspeed * 60}`); retracted = true; }
           if (cfg.zhop) out.push(`G1 Z${f3(z + cfg.zhop)} F1200`);

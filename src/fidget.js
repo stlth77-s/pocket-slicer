@@ -103,11 +103,13 @@ const FIDGET = (() => {
   }
   function dedupe(r) { return r.filter((p, i) => { const q = r[(i + 1) % r.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-4; }); }
 
-  /* Keycap, modelled the way it prints: top face down on the bed, the stem pointing up.
-     Shell 18 mm at the skirt, 14.5 mm on top; the stem has a + socket for the MX cross. */
-  function keycap(m, cx, cy, { fit = 'normal', height = 8, wall = 1.2, top = 1.5 } = {}) {
-    const f = FIT[fit] ?? .1, BOT = 18, TOP = 14.5, H = height;
-    const crossL = 4.05 + f, crossW = 1.25 + f, socket = 3.8, stemR = 2.75, recess = .5;
+  /* Keycap. Shell 18 mm at the skirt, 14.5 mm on top; the stem has a + socket for the MX cross.
+     Textured finish: top face down on the textured bed, the stem pointing up.
+     Smooth finish (up): turned over so the top faces up and can be ironed; the skirt is 0.5 mm
+     shorter so the stem end sits flush with it and stands on the bed. */
+  function keycap(m, cx, cy, { fit = 'normal', height = 8, wall = 1.2, top = 1.5, up = false } = {}) {
+    const f = FIT[fit] ?? .1, BOT = 18, TOP = 14.5, recess = up ? 0 : .5, H = height - (up ? .5 : 0);
+    const crossL = 4.05 + f, crossW = 1.25 + f, socket = 3.8, stemR = 2.75, start = m.t.length;
     const o0 = rrect(cx, cy, TOP, TOP, 2), o1 = rrect(cx, cy, BOT, BOT, 2.5);            // outside at top face (z=0) and skirt (z=H)
     const taper = (BOT - TOP) / H, inAt = z => TOP + taper * z - 2 * wall;
     const iT = rrect(cx, cy, inAt(top), inAt(top), 1.2), iH = rrect(cx, cy, inAt(H), inAt(H), 1.5);
@@ -121,6 +123,10 @@ const FIDGET = (() => {
     m.cap(stem, [crs], S, true);                   // stem end
     m.wall(crs, S, crs, S - socket, false);        // + socket
     m.cap(crs, [], S - socket, true);              // socket bottom
+    if (up) for (let k = start; k < m.t.length; k += 9) {   // turn it over: z -> H - z, and swap two corners to keep the faces pointing out
+      for (let v = 2; v < 9; v += 3) m.t[k + v] = H - m.t[k + v];
+      for (let v = 0; v < 3; v++) { const a = m.t[k + 3 + v]; m.t[k + 3 + v] = m.t[k + 6 + v]; m.t[k + 6 + v] = a; }
+    }
   }
   function keycaps(n, opts = {}) {
     const m = new Mesh(), cols = Math.ceil(Math.sqrt(n)), gap = 22;
@@ -137,7 +143,7 @@ const FIDGET = (() => {
     while (!fits(cols) && cols < n) cols++;
     const rows = Math.ceil(n / cols), capsW = (cols - 1) * gap + 18, capsD = (rows - 1) * gap + 18;
     const x0 = -(cols - 1) * gap / 2, y0 = -baseD / 2 - 6 - 9;
-    for (let i = 0; i < n; i++) keycap(m, x0 + (i % cols) * gap, y0 - Math.floor(i / cols) * gap, { fit: opts.fit });
+    for (let i = 0; i < n; i++) keycap(m, x0 + (i % cols) * gap, y0 - Math.floor(i / cols) * gap, { fit: opts.fit, up: !!opts.smooth });
     const W = Math.max(baseW, capsW), D = baseD + 6 + capsD;
     if (W > bed[0] - 2 || D > bed[1] - 2) return null;
     const caps = new Float32Array(m.t), all = new Float32Array(b.tris.length + caps.length);

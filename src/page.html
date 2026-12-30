@@ -147,6 +147,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
   <div class="f"><label for="fgRows">Rows</label><input id="fgRows" data-k type="number" min="1" max="6" value="1" inputmode="numeric"></div>
   <div class="f"><label for="fgCols">Columns</label><input id="fgCols" data-k type="number" min="1" max="8" value="4" inputmode="numeric"></div>
   <div class="f"><label for="fgFit">Switch fit<small>Try Normal first. Pick Loose if switches won't go in, Snug if they fall out.</small></label><select id="fgFit" data-k><option value="snug">Snug</option><option value="normal" selected>Normal</option><option value="loose">Loose</option></select></div>
+  <div class="f"><label for="fgFin">Finish<small>Textured copies the print bed's texture onto the keycap tops. Smooth prints them top-up and irons the tops flat (adds some print time).</small></label><select id="fgFin" data-k><option value="textured">Textured</option><option value="smooth">Smooth</option></select></div>
   <label class="tog" style="padding:10px 0"><input type="checkbox" id="fgLoop" data-k checked>Keyring tab</label>
   <label class="tog" style="padding:0 0 10px"><input type="checkbox" id="fgOne" data-k checked>Print together on one plate (base and keycaps in one print)</label>
   <p id="fgInfo" class="hint"></p>
@@ -212,7 +213,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
   <div class="vt" role="group" aria-label="View"><button id="vModel" aria-pressed="true">Model</button><button id="vLayers" aria-pressed="false" disabled>Layers</button></div>
   <canvas id="cv" aria-label="Model preview"></canvas>
   <div class="lrow" id="lrow" hidden><input id="lsl" type="range" min="0" max="0" value="0" aria-label="Layer"><output id="lout"></output></div>
-  <div class="legend" id="legend" hidden><span><i style="background:#e0457b"></i>Outer wall</span><span><i style="background:#00a86b"></i>Inner wall</span><span><i style="background:var(--ink)"></i>Solid infill</span><span><i style="background:#9aa59f"></i>Sparse infill</span><span><i style="background:#c9a227"></i>Brim</span></div>
+  <div class="legend" id="legend" hidden><span><i style="background:#e0457b"></i>Outer wall</span><span><i style="background:#00a86b"></i>Inner wall</span><span><i style="background:var(--ink)"></i>Solid infill</span><span><i style="background:#9aa59f"></i>Sparse infill</span><span><i style="background:#c9a227"></i>Brim</span><span><i style="background:#3b82f6"></i>Ironing</span></div>
   <p class="hint" id="vhint">Drag to turn the model.</p>
 </div></section>
 
@@ -253,6 +254,7 @@ main .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,34
   <div class="f"><label for="spd">Speed</label><select id="spd" data-k><option value="0.6">Careful</option><option value="1" selected>Normal</option><option value="1.35">Fast</option></select></div>
   <div class="f"><label for="noz">Nozzle temperature<small>°C</small></label><input id="noz" data-k type="number" min="170" max="300" value="220"></div>
   <div class="f"><label for="bedt">Bed temperature<small>°C</small></label><input id="bedt" data-k type="number" min="0" max="110" value="60"></div>
+  <div class="f"><label for="iron">Top surfaces<small>Smooth irons the topmost surfaces flat after printing them. Adds time.</small></label><select id="iron" data-k><option value="off">Normal</option><option value="on">Smooth (ironing)</option></select></div>
   <div class="f"><label for="brim">Brim<small>mm, 0 for none</small></label><input id="brim" data-k type="number" min="0" max="20" value="0"></div>
   <div class="f"><label for="copies">Copies</label><input id="copies" data-k type="number" min="1" max="36" value="1"></div>
 </section>
@@ -423,7 +425,7 @@ function drawModel(fast) {
   }
   const oc = scratch || (scratch = document.createElement('canvas')); oc.width = W; oc.height = H; oc.getContext('2d').putImageData(img, 0, 0); ctx.drawImage(oc, 0, 0);
 }
-const COL = { outer: '#e0457b', inner: '#00a86b', solid: null, sparse: '#9aa59f', brim: '#c9a227' };
+const COL = { outer: '#e0457b', inner: '#00a86b', solid: null, sparse: '#9aa59f', brim: '#c9a227', iron: '#3b82f6' };
 function drawLayer() {
   const W = cv.width, H = cv.height; if (!W || !H) return; ctx.clearRect(0, 0, W, H); if (!result) return;
   const i = +$('lsl').value, b = result.bounds, pad = 6, sc = Math.min(W / (b[3] - b[0] + 2 * pad), H / (b[4] - b[1] + 2 * pad));
@@ -486,7 +488,7 @@ async function sliceNow(onProg) {
   if (!placed) return null; const btn = $('slice'); btn.disabled = true; $('bar').hidden = false; $('stats').hidden = true;
   const bar = $('bar').firstElementChild, mat = $('mat').value, tb = +$('tb').value;
   const cfg = { printer: $('printer').value, lh: +$('lh').value, first: Math.max(.2, +$('lh').value), walls: +$('walls').value, top: tb, bottom: tb, infill: +$('infill').value / 100,
-    pattern: $('pat').value, speed: +$('spd').value, nozzle: +$('noz').value, bed: +$('bedt').value, brim: +$('brim').value,
+    pattern: $('pat').value, iron: $('iron').value === 'on', speed: +$('spd').value, nozzle: +$('noz').value, bed: +$('bedt').value, brim: +$('brim').value,
     pla: mat !== 'petg', fan: mat === 'petg' ? 40 : 100, maxvol: mat === 'petg' ? 12 : 21 };
   try {
     const t0 = performance.now();
@@ -680,6 +682,8 @@ if (LAN) {
   }
   async function loadInto(mid, f) {
     const r = await fetch(`/library/${enc(mid)}/${enc(f)}`); if (!r.ok) throw new Error('The file is missing.');
+    let ir = 'off'; try { ir = JSON.parse(localStorage.getItem(KEY) || '{}').iron || 'off'; } catch (e) {}
+    $('iron').value = /_smooth/i.test(f) ? 'on' : ir;
     $('printer').value = 'cc'; printerUI(); setBase(PS.parseSTL(await r.arrayBuffer()), f.replace(/\.stl$/i, ''));
   }
   $('libGrid').onclick = async e => {
@@ -709,7 +713,7 @@ if (LAN) {
       const g = await sliceNow(p => say('Slicing… ' + Math.round(p * 100) + '%'));
       if (!g) { say($('mOut').textContent, true); return; }
       say('Saving…');
-      const info = { time: g.time, grams: g.grams, layers: g.layers, settings: `${$('lh').value} mm layers, ${$('infill').value}% infill, ${$('mat').selectedOptions[0].text}` };
+      const info = { time: g.time, grams: g.grams, layers: g.layers, settings: `${$('lh').value} mm layers, ${$('infill').value}% infill, ${$('mat').selectedOptions[0].text}${$('iron').value === 'on' ? ', smooth tops' : ''}` };
       const j = await getJ('/api/library/gcode', { method: 'POST', headers: { 'X-Id': mid, 'X-File': enc(f), 'X-Printer': 'cc', 'X-Info': enc(JSON.stringify(info)) }, body: gtext });
       if (!j.ok) { say(j.message, true); return; }
       if (item && !item.thumb && !item.drawn) {
@@ -735,13 +739,13 @@ if (LAN) {
     e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
     return new Blob([...parts, ...dir, e.buffer]);
   }
-  const fgVals = () => ({ rows: Math.max(1, Math.min(6, +$('fgRows').value || 1)), cols: Math.max(1, Math.min(8, +$('fgCols').value || 1)), fit: $('fgFit').value, loop: $('fgLoop').checked });
+  const fgVals = () => ({ rows: Math.max(1, Math.min(6, +$('fgRows').value || 1)), cols: Math.max(1, Math.min(8, +$('fgCols').value || 1)), fit: $('fgFit').value, loop: $('fgLoop').checked, smooth: $('fgFin').value === 'smooth' });
   const fgBed = () => PS.PRINTERS.cc.bed;          /* the kids' printer */
   const fgInfo = () => { const v = fgVals(), n = v.rows * v.cols, b = FIDGET.base(v);
     let t = `Uses ${n} switch${n > 1 ? 'es' : ''} and ${n} keycap${n > 1 ? 's' : ''}. The base is ${b.size[0].toFixed(0)} × ${b.size[1].toFixed(0)} × ${b.size[2].toFixed(1)} mm.`;
     if ($('fgOne').checked) { const pl = FIDGET.plate(v, fgBed()); t += pl ? ` Everything together takes ${pl.size[0].toFixed(0)} × ${pl.size[1].toFixed(0)} mm of the bed.` : ' That is too much for one plate on the Centauri Carbon, so the base and keycaps will be two separate prints.'; }
     $('fgInfo').textContent = t; };
-  ['fgRows', 'fgCols', 'fgFit', 'fgLoop', 'fgOne'].forEach(id => $(id).addEventListener('input', fgInfo));
+  ['fgRows', 'fgCols', 'fgFit', 'fgFin', 'fgLoop', 'fgOne'].forEach(id => $(id).addEventListener('input', fgInfo));
   $('fgOpen').onclick = () => { $('fgMsg').textContent = ''; fgInfo(); $('fgSheet').hidden = false; };
   $('fgClose').onclick = () => { $('fgSheet').hidden = true; };
   $('fgSheet').onclick = e => { if (e.target === $('fgSheet')) $('fgSheet').hidden = true; };
@@ -749,13 +753,13 @@ if (LAN) {
     const v = fgVals(), n = v.rows * v.cols, say = (t, bad) => { $('fgMsg').className = 'msg' + (bad ? ' err' : ''); $('fgMsg').textContent = t; };
     $('fgMake').disabled = true; say('Building…');
     try {
-      const tag = `${v.rows}x${v.cols}`, title = `Fidget clicker ${v.rows} × ${v.cols}`;
+      const tag = `${v.rows}x${v.cols}` + (v.smooth ? '_smooth' : ''), title = `Fidget clicker ${v.rows} × ${v.cols}` + (v.smooth ? ', smooth' : '');
       const pl = $('fgOne').checked ? FIDGET.plate(v, fgBed()) : null;
       let j;
       if (pl) {
         j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(`Fidget_clicker_${tag}_one_plate.stl`), 'X-Title': enc(title) }, body: new Blob([PS.toSTL(pl.tris)]) });
       } else {
-        const z = zip([[`Base_${tag}.stl`, PS.toSTL(FIDGET.base(v).tris)], [`Keycaps_x${n}.stl`, PS.toSTL(FIDGET.keycaps(n, { fit: v.fit }).tris)]]);
+        const z = zip([[`Base_${tag}.stl`, PS.toSTL(FIDGET.base(v).tris)], [`Keycaps_x${n}${v.smooth ? '_smooth' : ''}.stl`, PS.toSTL(FIDGET.keycaps(n, { fit: v.fit, up: v.smooth }).tris)]]);
         j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(`Fidget_clicker_${tag}.zip`), 'X-Title': enc(title) }, body: z });
       }
       if (!j.ok) { say(j.message, true); return; }
