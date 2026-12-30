@@ -101,7 +101,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 </div></section>
 
 <section id="vLib" class="kid" hidden aria-label="My prints"><div class="wrap">
-  <div class="libhead"><h2>My prints</h2><div class="acts"><button class="go" id="mkOpen">Make from photos</button><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
+  <div class="libhead"><h2>My prints</h2><div class="acts"><button class="go" id="mkOpen">Make from photos</button><button id="fgOpen">Make a fidget clicker</button><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
   <p class="msg" id="lMsg" role="status"></p>
   <div class="qbox" id="mkBox" hidden></div>
   <div class="qbox" id="qBox" hidden></div>
@@ -138,6 +138,19 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
   </div>
   <p class="hint" id="mkScanOff" hidden>The scanner app is not running on the home server, so scans can't start yet.</p>
   <p class="msg" id="mkMsg" role="status"></p>
+</div></div>
+
+<div id="fgSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="fgH"><div class="sheetIn">
+  <button class="x" id="fgClose">Close</button>
+  <h2 id="fgH">Make a fidget clicker</h2>
+  <p class="hint">A base that holds keyboard switches (the standard kind with a + shaped stem) and a keycap for each one. Press the switches into the base from the top until they click in, then push the caps on.</p>
+  <div class="f"><label for="fgRows">Rows</label><input id="fgRows" data-k type="number" min="1" max="6" value="1" inputmode="numeric"></div>
+  <div class="f"><label for="fgCols">Columns</label><input id="fgCols" data-k type="number" min="1" max="8" value="4" inputmode="numeric"></div>
+  <div class="f"><label for="fgFit">Switch fit<small>Try Normal first. Pick Loose if switches won't go in, Snug if they fall out.</small></label><select id="fgFit" data-k><option value="snug">Snug</option><option value="normal" selected>Normal</option><option value="loose">Loose</option></select></div>
+  <label class="tog" style="padding:10px 0"><input type="checkbox" id="fgLoop" data-k checked>Keyring tab</label>
+  <p id="fgInfo" class="hint"></p>
+  <div class="acts"><button class="go" id="fgMake">Add it to My prints</button></div>
+  <p class="msg" id="fgMsg" role="status"></p>
 </div></div>
 
 <div id="spSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="spName"><div class="sheetIn">
@@ -8383,6 +8396,152 @@ M84 X Y E`]; } },
 })();
 if (typeof module !== 'undefined') module.exports = PS;
 </script>
+<script>!function(e){"object"==typeof exports&&"undefined"!=typeof module?module.exports=e():"function"==typeof define&&define.amd?define([],e):("undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof self?self:this).earcut=e()}(function(){return function r(x,i,u){function f(n,e){if(!i[n]){if(!x[n]){var t="function"==typeof require&&require;if(!e&&t)return t(n,!0);if(o)return o(n,!0);throw(e=new Error("Cannot find module '"+n+"'")).code="MODULE_NOT_FOUND",e}t=i[n]={exports:{}},x[n][0].call(t.exports,function(e){return f(x[n][1][e]||e)},t,t.exports,r,x,i,u)}return i[n].exports}for(var o="function"==typeof require&&require,e=0;e<u.length;e++)f(u[e]);return f}({1:[function(e,n,t){"use strict";function r(e,n,t){t=t||2;var r,x,i,u,f,o=n&&n.length,v=o?n[0]*t:e.length,p=s(e,0,v,t,!0),y=[];if(p&&p.next!==p.prev){if(o&&(p=function(e,n,t,r){var x,i,u,f,o=[];for(x=0,i=n.length;x<i;x++)f=n[x]*r,u=x<i-1?n[x+1]*r:e.length,(f=s(e,f,u,r,!1))===f.next&&(f.steiner=!0),o.push(function(e){var n=e,t=e;for(;(n.x<t.x||n.x===t.x&&n.y<t.y)&&(t=n),n=n.next,n!==e;);return t}(f));for(o.sort(c),x=0;x<o.length;x++)t=function(e,n){var t=function(e,n){var t,r=n,x=e.x,i=e.y,u=-1/0;do{if(i<=r.y&&i>=r.next.y&&r.next.y!==r.y){var f=r.x+(i-r.y)*(r.next.x-r.x)/(r.next.y-r.y);if(f<=x&&u<f&&(u=f,t=r.x<r.next.x?r:r.next,f===x))return t}}while(r=r.next,r!==n);if(!t)return null;var o,v=t,p=t.x,y=t.y,a=1/0;r=t;for(;x>=r.x&&r.x>=p&&x!==r.x&&D(i<y?x:u,i,p,y,i<y?u:x,i,r.x,r.y)&&(o=Math.abs(i-r.y)/(x-r.x),_(r,e)&&(o<a||o===a&&(r.x>t.x||r.x===t.x&&function(e,n){return E(e.prev,e,n.prev)<0&&E(n.next,e,e.next)<0}(t,r)))&&(t=r,a=o)),r=r.next,r!==v;);return t}(e,n);if(!t)return n;n=j(t,e);return q(n,n.next),q(t,t.next)}(o[x],t);return t}(e,n,p,t)),e.length>80*t){for(var a=r=e[0],l=x=e[1],h=t;h<v;h+=t)(i=e[h])<a&&(a=i),(u=e[h+1])<l&&(l=u),r<i&&(r=i),x<u&&(x=u);f=0!==(f=Math.max(r-a,x-l))?32767/f:0}O(p,y,t,a,l,f,0)}return y}function s(e,n,t,r,x){var i,u;if(x===0<d(e,n,t,r))for(i=n;i<t;i+=r)u=f(i,e[i],e[i+1],u);else for(i=t-r;n<=i;i-=r)u=f(i,e[i],e[i+1],u);return u&&N(u,u.next)&&(C(u),u=u.next),u}function q(e,n){if(!e)return e;n=n||e;var t,r=e;do{if(t=!1,r.steiner||!N(r,r.next)&&0!==E(r.prev,r,r.next))r=r.next;else{if(C(r),(r=n=r.prev)===r.next)break;t=!0}}while(t||r!==n);return n}function O(e,n,t,r,x,i,u){if(e){if(!u&&i){for(var f=e,o=r,v=x,p=i,y=f;0===y.z&&(y.z=k(y.x,y.y,o,v,p)),y.prevZ=y.prev,y.nextZ=y.next,(y=y.next)!==f;);y.prevZ.nextZ=null,y.prevZ=null;var a,l,h,s,c,d,Z,g,w=y,M=1;do{for(l=w,c=w=null,d=0;l;){for(d++,h=l,a=Z=0;a<M&&(Z++,h=h.nextZ);a++);for(g=M;0<Z||0<g&&h;)0!==Z&&(0===g||!h||l.z<=h.z)?(l=(s=l).nextZ,Z--):(h=(s=h).nextZ,g--),c?c.nextZ=s:w=s,s.prevZ=c,c=s;l=h}}while(c.nextZ=null,M*=2,1<d)}for(var b,m,z=e;e.prev!==e.next;)if(b=e.prev,m=e.next,i?function(e,n,t,r){var x=e.prev,i=e,u=e.next;if(0<=E(x,i,u))return;var f=x.x,o=i.x,v=u.x,p=x.y,y=i.y,a=u.y,l=f<o?f<v?f:v:o<v?o:v,h=p<y?p<a?p:a:y<a?y:a,s=o<f?v<f?f:v:v<o?o:v,c=y<p?a<p?p:a:a<y?y:a,d=k(l,h,n,t,r),Z=k(s,c,n,t,r),g=e.prevZ,w=e.nextZ;for(;g&&g.z>=d&&w&&w.z<=Z;){if(g.x>=l&&g.x<=s&&g.y>=h&&g.y<=c&&g!==x&&g!==u&&D(f,p,o,y,v,a,g.x,g.y)&&0<=E(g.prev,g,g.next))return;if(g=g.prevZ,w.x>=l&&w.x<=s&&w.y>=h&&w.y<=c&&w!==x&&w!==u&&D(f,p,o,y,v,a,w.x,w.y)&&0<=E(w.prev,w,w.next))return;w=w.nextZ}for(;g&&g.z>=d;){if(g.x>=l&&g.x<=s&&g.y>=h&&g.y<=c&&g!==x&&g!==u&&D(f,p,o,y,v,a,g.x,g.y)&&0<=E(g.prev,g,g.next))return;g=g.prevZ}for(;w&&w.z<=Z;){if(w.x>=l&&w.x<=s&&w.y>=h&&w.y<=c&&w!==x&&w!==u&&D(f,p,o,y,v,a,w.x,w.y)&&0<=E(w.prev,w,w.next))return;w=w.nextZ}return 1}(e,r,x,i):function(e){var n=e.prev,t=e,e=e.next;if(0<=E(n,t,e))return;var r=n.x,x=t.x,i=e.x,u=n.y,f=t.y,o=e.y,v=r<x?r<i?r:i:x<i?x:i,p=u<f?u<o?u:o:f<o?f:o,y=x<r?i<r?r:i:i<x?x:i,a=f<u?o<u?u:o:o<f?f:o,l=e.next;for(;l!==n;){if(l.x>=v&&l.x<=y&&l.y>=p&&l.y<=a&&D(r,u,x,f,i,o,l.x,l.y)&&0<=E(l.prev,l,l.next))return;l=l.next}return 1}(e))n.push(b.i/t|0),n.push(e.i/t|0),n.push(m.i/t|0),C(e),e=m.next,z=m.next;else if((e=m)===z){u?1===u?O(e=function(e,n,t){var r=e;do{var x=r.prev,i=r.next.next}while(!N(x,i)&&U(x,r,r.next,i)&&_(x,i)&&_(i,x)&&(n.push(x.i/t|0),n.push(r.i/t|0),n.push(i.i/t|0),C(r),C(r.next),r=e=i),r=r.next,r!==e);return q(r)}(q(e),n,t),n,t,r,x,i,2):2===u&&function(e,n,t,r,x,i){var u=e;do{for(var f,o=u.next.next;o!==u.prev;){if(u.i!==o.i&&function(e,n){return e.next.i!==n.i&&e.prev.i!==n.i&&!function(e,n){var t=e;do{if(t.i!==e.i&&t.next.i!==e.i&&t.i!==n.i&&t.next.i!==n.i&&U(t,t.next,e,n))return 1}while(t=t.next,t!==e);return}(e,n)&&(_(e,n)&&_(n,e)&&function(e,n){var t=e,r=!1,x=(e.x+n.x)/2,i=(e.y+n.y)/2;for(;t.y>i!=t.next.y>i&&t.next.y!==t.y&&x<(t.next.x-t.x)*(i-t.y)/(t.next.y-t.y)+t.x&&(r=!r),t=t.next,t!==e;);return r}(e,n)&&(E(e.prev,e,n.prev)||E(e,n.prev,n))||N(e,n)&&0<E(e.prev,e,e.next)&&0<E(n.prev,n,n.next))}(u,o))return f=j(u,o),u=q(u,u.next),f=q(f,f.next),O(u,n,t,r,x,i,0),O(f,n,t,r,x,i,0);o=o.next}}while(u=u.next,u!==e)}(e,n,t,r,x,i):O(q(e),n,t,r,x,i,1);break}}}function c(e,n){return e.x-n.x}function k(e,n,t,r,x){return(e=1431655765&((e=858993459&((e=252645135&((e=16711935&((e=(e-t)*x|0)|e<<8))|e<<4))|e<<2))|e<<1))|(n=1431655765&((n=858993459&((n=252645135&((n=16711935&((n=(n-r)*x|0)|n<<8))|n<<4))|n<<2))|n<<1))<<1}function D(e,n,t,r,x,i,u,f){return(e-u)*(i-f)<=(x-u)*(n-f)&&(t-u)*(n-f)<=(e-u)*(r-f)&&(x-u)*(r-f)<=(t-u)*(i-f)}function E(e,n,t){return(n.y-e.y)*(t.x-n.x)-(n.x-e.x)*(t.y-n.y)}function N(e,n){return e.x===n.x&&e.y===n.y}function U(e,n,t,r){var x=v(E(e,n,t)),i=v(E(e,n,r)),u=v(E(t,r,e)),f=v(E(t,r,n));return x!==i&&u!==f||(0===x&&o(e,t,n)||(0===i&&o(e,r,n)||(0===u&&o(t,e,r)||!(0!==f||!o(t,n,r)))))}function o(e,n,t){return n.x<=Math.max(e.x,t.x)&&n.x>=Math.min(e.x,t.x)&&n.y<=Math.max(e.y,t.y)&&n.y>=Math.min(e.y,t.y)}function v(e){return 0<e?1:e<0?-1:0}function _(e,n){return E(e.prev,e,e.next)<0?0<=E(e,n,e.next)&&0<=E(e,e.prev,n):E(e,n,e.prev)<0||E(e,e.next,n)<0}function j(e,n){var t=new u(e.i,e.x,e.y),r=new u(n.i,n.x,n.y),x=e.next,i=n.prev;return(e.next=n).prev=e,(t.next=x).prev=t,(r.next=t).prev=r,(i.next=r).prev=i,r}function f(e,n,t,r){e=new u(e,n,t);return r?(e.next=r.next,(e.prev=r).next.prev=e,r.next=e):(e.prev=e).next=e,e}function C(e){e.next.prev=e.prev,e.prev.next=e.next,e.prevZ&&(e.prevZ.nextZ=e.nextZ),e.nextZ&&(e.nextZ.prevZ=e.prevZ)}function u(e,n,t){this.i=e,this.x=n,this.y=t,this.prev=null,this.next=null,this.z=0,this.prevZ=null,this.nextZ=null,this.steiner=!1}function d(e,n,t,r){for(var x=0,i=n,u=t-r;i<t;i+=r)x+=(e[u]-e[i])*(e[i+1]+e[u+1]),u=i;return x}n.exports=r,(n.exports.default=r).deviation=function(e,n,t,r){var x=n&&n.length,i=x?n[0]*t:e.length,u=Math.abs(d(e,0,i,t));if(x)for(var f=0,o=n.length;f<o;f++){var v=n[f]*t,p=f<o-1?n[f+1]*t:e.length;u-=Math.abs(d(e,v,p,t))}for(var y=0,f=0;f<r.length;f+=3){var a=r[f]*t,l=r[f+1]*t,h=r[f+2]*t;y+=Math.abs((e[a]-e[h])*(e[1+l]-e[1+a])-(e[a]-e[l])*(e[1+h]-e[1+a]))}return 0===u&&0===y?0:Math.abs((y-u)/u)},r.flatten=function(e){for(var n=e[0][0].length,t={vertices:[],holes:[],dimensions:n},r=0,x=0;x<e.length;x++){for(var i=0;i<e[x].length;i++)for(var u=0;u<n;u++)t.vertices.push(e[x][i][u]);0<x&&(r+=e[x-1].length,t.holes.push(r))}return t}},{}]},{},[1])(1)});
+</script>
+<script>/* Fidget clicker maker: a base that holds MX-style keyboard switches, and keycaps to fit. */
+const FIDGET = (() => {
+  const EC = (typeof earcut !== 'undefined') ? earcut : require('earcut');
+  const PI = Math.PI;
+  /* ---- tiny mesh builder: rings are [[x,y],...]; every surface keeps outward-facing winding ---- */
+  function Mesh() { this.t = []; }
+  const area = r => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+  const ccw = r => area(r) < 0 ? r.slice().reverse() : r;
+  Mesh.prototype.tri = function (a, b, c) { this.t.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); };
+  /* flat face at height z: outer ring minus hole rings, facing up or down */
+  Mesh.prototype.cap = function (outer, holes, z, up) {
+    const flat = [], holeIdx = [];
+    ccw(outer).forEach(p => flat.push(p[0], p[1]));
+    for (const h of holes) { holeIdx.push(flat.length / 2); ccw(h).slice().reverse().forEach(p => flat.push(p[0], p[1])); }
+    const ix = EC(flat, holeIdx, 2), P = i => [flat[i * 2], flat[i * 2 + 1], z];
+    for (let i = 0; i < ix.length; i += 3) {
+      let a = P(ix[i]), b = P(ix[i + 1]), c = P(ix[i + 2]);
+      const nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if ((nz > 0) !== up) [b, c] = [c, b];
+      this.tri(a, b, c);
+    }
+  };
+  /* side wall between ring r0 at z0 and ring r1 at z1 (same point count); outward=true faces away from the ring's inside */
+  Mesh.prototype.wall = function (r0, z0, r1, z1, outward) {
+    const n = r0.length;
+    let cx = 0, cy = 0; r0.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= n; cy /= n;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, a = [r0[i][0], r0[i][1], z0], b = [r0[j][0], r0[j][1], z0], c = [r1[j][0], r1[j][1], z1], d = [r1[i][0], r1[i][1], z1];
+      /* face away from the ring's centre for an outside wall, towards it for a hole or pocket */
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2];
+      const rx = (a[0] + b[0]) / 2 - cx, ry = (a[1] + b[1]) / 2 - cy;
+      if ((nx * rx + ny * ry > 0) === outward) { this.tri(a, b, c); this.tri(a, c, d); } else { this.tri(a, c, b); this.tri(a, d, c); }
+    }
+  };
+  /* ---- shapes ---- */
+  const sq = (cx, cy, w, h = w) => [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2]];
+  function rrect(cx, cy, w, h, r, seg = 6) {
+    const p = [], hw = w / 2 - r, hh = h / 2 - r;
+    [[hw, hh], [-hw, hh], [-hw, -hh], [hw, -hh]].forEach(([x, y], q) => { for (let k = 0; k <= seg; k++) { const a = (q + k / seg) * PI / 2; p.push([cx + x + r * Math.cos(a), cy + y + r * Math.sin(a)]); } });
+    return p;
+  }
+  const circle = (cx, cy, r, n = 32) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos(2 * PI * i / n), cy + r * Math.sin(2 * PI * i / n)]);
+  const cross = (cx, cy, L, W) => { const a = L / 2, b = W / 2;
+    return [[cx + b, cy + b], [cx + b, cy + a], [cx - b, cy + a], [cx - b, cy + b], [cx - a, cy + b], [cx - a, cy - b], [cx - b, cy - b], [cx - b, cy - a], [cx + b, cy - a], [cx + b, cy - b], [cx + a, cy - b], [cx + a, cy + b]]; };
+  const FIT = { snug: 0, normal: .1, loose: .25 };
+  const PITCH = 19.05;
+
+  /* Base: a block with one pocket per switch. A 1.5 mm plate on top with 14 mm holes holds the switch clips;
+     the pocket under it leaves room for the switch body and pins. Prints flat side down with no supports. */
+  /* triangles between two nested rings that both go round the same centre (outer star-shaped, inner convex) */
+  Mesh.prototype.zip = function (O, I, z, up, cx = 0, cy = 0) {
+    const ang = p => Math.atan2(p[1] - cy, p[0] - cx);
+    const start = r => { let k = 0; r.forEach((p, i) => { if (ang(p) < ang(r[k])) k = i; }); return r.slice(k).concat(r.slice(0, k)); };
+    const unwrap = r => { const a = r.map(ang); for (let i = 1; i < a.length; i++) while (a[i] < a[i - 1]) a[i] += 2 * PI; return a; };
+    const o = start(ccw(O)), n = start(ccw(I)), ao = unwrap(o), an = unwrap(n);
+    ao.push(ao[0] + 2 * PI); an.push(an[0] + 2 * PI);
+    let i = 0, j = 0;
+    const P = (r, k) => [r[k % r.length][0], r[k % r.length][1], z];
+    const put = (a, b, c) => { const nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if ((nz > 0) !== up) [b, c] = [c, b]; this.tri(a, b, c); };
+    while (i < o.length || j < n.length) {
+      if (j >= n.length || (i < o.length && ao[i + 1] <= an[j + 1])) { put(P(o, i), P(o, i + 1), P(n, j)); i++; }
+      else { put(P(o, i), P(n, j + 1), P(n, j)); j++; }
+    }
+  };
+
+  /* Base: a block with one pocket per switch. A 1.5 mm plate on top with 14 mm holes holds the switch clips;
+     the pocket under it leaves room for the switch body and pins. Prints flat side down with no supports. */
+  function base({ rows = 2, cols = 2, fit = 'normal', loop = true, margin = 4, floor = 2, pocket = 9, plate = 1.5 } = {}) {
+    rows = Math.max(1, Math.min(8, rows | 0)); cols = Math.max(1, Math.min(8, cols | 0));
+    const hole = 14 + (FIT[fit] ?? .1), pk = 15.6 + (FIT[fit] ?? .1), m = new Mesh();
+    const GW = cols * PITCH, GD = rows * PITCH, W = GW + 2 * margin, D = GD + 2 * margin, H = floor + pocket + plate;
+    const z1 = floor, z2 = floor + pocket, z3 = H;
+    const body = rrect(0, 0, W, D, 4), tr = 6, tx = W / 2 + 4;
+    let outline = body, strip = body, tab = null, ring = null;
+    if (loop) {   /* rounded tab on the right with a keyring hole */
+      const arc = []; for (let k = 1; k < 16; k++) { const a = -PI / 2 + PI * k / 16; arc.push([tx + tr * Math.cos(a), tr * Math.sin(a)]); }
+      tab = [[W / 2, -tr], [tx, -tr], ...arc, [tx, tr], [W / 2, tr]];
+      outline = body.concat(tab);                       // the right edge of the body runs from (W/2,-hh) round the tab back to (W/2,hh)
+      strip = body.concat([[W / 2, -tr], [W / 2, tr]]);  // the body's own top edge, with the seam to the tab
+      ring = circle(tx, 0, 3, 24);
+    }
+    /* grid of cells; the inner edge of the border strip has a point at every cell corner so nothing is left unjoined */
+    const xs = Array.from({ length: cols + 1 }, (_, c) => -GW / 2 + c * PITCH), ys = Array.from({ length: rows + 1 }, (_, r) => -GD / 2 + r * PITCH);
+    const grid = [...xs.map(x => [x, ys[0]]), ...ys.slice(1).map(y => [xs[cols], y]), ...xs.slice(0, -1).reverse().map(x => [x, ys[rows]]), ...ys.slice(1, -1).reverse().map(y => [xs[0], y])];
+    m.cap(outline, ring ? [ring] : [], 0, false);              // bottom
+    m.wall(outline, 0, outline, z3, true);                     // outside
+    m.zip(strip, grid, z3, true);                              // top: border around the switch grid
+    if (tab) { m.cap(tab, [ring], z3, true); m.wall(ring, 0, ring, z3, false); }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const cx = (xs[c] + xs[c + 1]) / 2, cy = (ys[r] + ys[r + 1]) / 2;
+      const cell = [[xs[c], ys[r]], [xs[c + 1], ys[r]], [xs[c + 1], ys[r + 1]], [xs[c], ys[r + 1]]], h = sq(cx, cy, hole), p = sq(cx, cy, pk);
+      for (let k = 0; k < 4; k++) {                            // top of the plate around this hole
+        const a = [cell[k][0], cell[k][1], z3], b = [cell[(k + 1) % 4][0], cell[(k + 1) % 4][1], z3], hb = [h[(k + 1) % 4][0], h[(k + 1) % 4][1], z3], ha = [h[k][0], h[k][1], z3];
+        m.tri(a, b, hb); m.tri(a, hb, ha);
+      }
+      m.wall(h, z2, h, z3, false);                             // plate hole
+      m.cap(p, [h], z2, false);                                // underside of the plate
+      m.wall(p, z1, p, z2, false);                             // pocket sides
+      m.cap(p, [], z1, true);                                  // pocket floor
+    }
+    return { tris: new Float32Array(m.t), size: [W + (loop ? 10 : 0), D, H], count: rows * cols };
+  }
+  function dedupe(r) { return r.filter((p, i) => { const q = r[(i + 1) % r.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-4; }); }
+
+  /* Keycap, modelled the way it prints: top face down on the bed, the stem pointing up.
+     Shell 18 mm at the skirt, 14.5 mm on top; the stem has a + socket for the MX cross. */
+  function keycap(m, cx, cy, { fit = 'normal', height = 8, wall = 1.2, top = 1.5 } = {}) {
+    const f = FIT[fit] ?? .1, BOT = 18, TOP = 14.5, H = height;
+    const crossL = 4.05 + f, crossW = 1.25 + f, socket = 3.8, stemR = 2.75, recess = .5;
+    const o0 = rrect(cx, cy, TOP, TOP, 2), o1 = rrect(cx, cy, BOT, BOT, 2.5);            // outside at top face (z=0) and skirt (z=H)
+    const taper = (BOT - TOP) / H, inAt = z => TOP + taper * z - 2 * wall;
+    const iT = rrect(cx, cy, inAt(top), inAt(top), 1.2), iH = rrect(cx, cy, inAt(H), inAt(H), 1.5);
+    const S = H - recess, stem = circle(cx, cy, stemR, 32), crs = cross(cx, cy, crossL, crossW);
+    m.cap(o0, [], 0, false);                       // keycap top (on the bed)
+    m.wall(o0, 0, o1, H, true);                    // outside
+    m.cap(o1, [iH], H, true);                      // skirt rim
+    m.wall(iH, H, iT, top, false);                 // inside of the shell
+    m.cap(iT, [stem], top, true);                  // inside ceiling around the stem
+    m.wall(stem, top, stem, S, true);              // stem
+    m.cap(stem, [crs], S, true);                   // stem end
+    m.wall(crs, S, crs, S - socket, false);        // + socket
+    m.cap(crs, [], S - socket, true);              // socket bottom
+  }
+  function keycaps(n, opts = {}) {
+    const m = new Mesh(), cols = Math.ceil(Math.sqrt(n)), gap = 22;
+    for (let i = 0; i < n; i++) keycap(m, (i % cols) * gap, Math.floor(i / cols) * gap, opts);
+    return { tris: new Float32Array(m.t), count: n };
+  }
+  /* check a mesh is closed: every edge used exactly twice, once each way */
+  function closed(t) {
+    const e = new Map(), k = (a, b) => a.map(v => v.toFixed(4)).join(',') + '|' + b.map(v => v.toFixed(4)).join(',');
+    for (let i = 0; i < t.length; i += 9) {
+      const v = [[t[i], t[i + 1], t[i + 2]], [t[i + 3], t[i + 4], t[i + 5]], [t[i + 6], t[i + 7], t[i + 8]]];
+      for (let j = 0; j < 3; j++) { const key = k(v[j], v[(j + 1) % 3]); e.set(key, (e.get(key) || 0) + 1); }
+    }
+    let bad = 0;
+    for (const [key, n] of e) { const [a, b] = key.split('|'); if (n !== 1 || e.get(b + '|' + a) !== 1) bad++; }
+    return bad;
+  }
+  return { base, keycaps, closed, PITCH };
+})();
+if (typeof module !== 'undefined') module.exports = FIDGET;
+</script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -8782,6 +8941,40 @@ if (LAN) {
       await loadLib();
     } catch (err) { say(err.message, true); }
     finally { row.querySelectorAll('button').forEach(x => x.disabled = false); }
+  };
+  /* fidget clicker maker: base and keycaps built here, sent as one zip so they land in one My prints item */
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(files) {   /* stored (uncompressed) zip */
+    const parts = [], dir = []; let off = 0;
+    for (const [name, buf] of files) {
+      const data = new Uint8Array(buf), nm = new TextEncoder().encode(name), crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+      const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      parts.push(h.buffer, nm, data); dir.push(c.buffer, nm); off += 30 + nm.length + data.length;
+    }
+    const size = dir.reduce((s, d) => s + (d.byteLength || d.length), 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...dir, e.buffer]);
+  }
+  const fgVals = () => ({ rows: Math.max(1, Math.min(6, +$('fgRows').value || 1)), cols: Math.max(1, Math.min(8, +$('fgCols').value || 1)), fit: $('fgFit').value, loop: $('fgLoop').checked });
+  const fgInfo = () => { const v = fgVals(), n = v.rows * v.cols, b = FIDGET.base(v);
+    $('fgInfo').textContent = `Uses ${n} switch${n > 1 ? 'es' : ''} and ${n} keycap${n > 1 ? 's' : ''}. The base is ${b.size[0].toFixed(0)} × ${b.size[1].toFixed(0)} × ${b.size[2].toFixed(1)} mm.`; };
+  ['fgRows', 'fgCols', 'fgFit', 'fgLoop'].forEach(id => $(id).addEventListener('input', fgInfo));
+  $('fgOpen').onclick = () => { $('fgMsg').textContent = ''; fgInfo(); $('fgSheet').hidden = false; };
+  $('fgClose').onclick = () => { $('fgSheet').hidden = true; };
+  $('fgSheet').onclick = e => { if (e.target === $('fgSheet')) $('fgSheet').hidden = true; };
+  $('fgMake').onclick = async () => {
+    const v = fgVals(), n = v.rows * v.cols, say = (t, bad) => { $('fgMsg').className = 'msg' + (bad ? ' err' : ''); $('fgMsg').textContent = t; };
+    $('fgMake').disabled = true; say('Building…');
+    try {
+      const tag = `${v.rows}x${v.cols}`;
+      const z = zip([[`Base_${tag}.stl`, PS.toSTL(FIDGET.base(v).tris)], [`Keycaps_x${n}.stl`, PS.toSTL(FIDGET.keycaps(n, { fit: v.fit }).tris)]]);
+      const j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(`Fidget_clicker_${tag}.zip`), 'X-Title': enc(`Fidget clicker ${v.rows} × ${v.cols}`) }, body: z });
+      if (!j.ok) { say(j.message, true); return; }
+      say('Added to My prints: the base and the keycaps.'); setTimeout(() => { $('fgSheet').hidden = true; loadLib(); }, 800);
+    } catch (err) { say('Could not build it: ' + err.message, true); }
+    finally { $('fgMake').disabled = false; }
   };
   /* leg spacer maker: builds the cup here and adds it to My prints */
   $('spOpen').onclick = () => { $('spMsg').textContent = ''; $('spSheet').hidden = false; };

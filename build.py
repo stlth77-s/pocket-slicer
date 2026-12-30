@@ -6,6 +6,8 @@ src = root / "src"
 page = (src / "page.html").read_text()
 page = page.replace("<script>/*CLIPPER*/</script>", "<script>" + (src / "vendor/clipper.js").read_text() + "</script>")
 page = page.replace("<script>/*CORE*/</script>", "<script>" + (src / "core.js").read_text() + "</script>")
+page = page.replace("<script>/*EARCUT*/</script>", "<script>" + (src / "vendor/earcut.js").read_text() + "</script>")
+page = page.replace("<script>/*FIDGET*/</script>", "<script>" + (src / "fidget.js").read_text() + "</script>")
 (root / "web").mkdir(exist_ok=True)
 (root / "web/index.html").write_text(page)
 import datetime

@@ -101,7 +101,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 </div></section>
 
 <section id="vLib" class="kid" hidden aria-label="My prints"><div class="wrap">
-  <div class="libhead"><h2>My prints</h2><div class="acts"><button class="go" id="mkOpen">Make from photos</button><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
+  <div class="libhead"><h2>My prints</h2><div class="acts"><button class="go" id="mkOpen">Make from photos</button><button id="fgOpen">Make a fidget clicker</button><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
   <p class="msg" id="lMsg" role="status"></p>
   <div class="qbox" id="mkBox" hidden></div>
   <div class="qbox" id="qBox" hidden></div>
@@ -138,6 +138,19 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
   </div>
   <p class="hint" id="mkScanOff" hidden>The scanner app is not running on the home server, so scans can't start yet.</p>
   <p class="msg" id="mkMsg" role="status"></p>
+</div></div>
+
+<div id="fgSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="fgH"><div class="sheetIn">
+  <button class="x" id="fgClose">Close</button>
+  <h2 id="fgH">Make a fidget clicker</h2>
+  <p class="hint">A base that holds keyboard switches (the standard kind with a + shaped stem) and a keycap for each one. Press the switches into the base from the top until they click in, then push the caps on.</p>
+  <div class="f"><label for="fgRows">Rows</label><input id="fgRows" data-k type="number" min="1" max="6" value="1" inputmode="numeric"></div>
+  <div class="f"><label for="fgCols">Columns</label><input id="fgCols" data-k type="number" min="1" max="8" value="4" inputmode="numeric"></div>
+  <div class="f"><label for="fgFit">Switch fit<small>Try Normal first. Pick Loose if switches won't go in, Snug if they fall out.</small></label><select id="fgFit" data-k><option value="snug">Snug</option><option value="normal" selected>Normal</option><option value="loose">Loose</option></select></div>
+  <label class="tog" style="padding:10px 0"><input type="checkbox" id="fgLoop" data-k checked>Keyring tab</label>
+  <p id="fgInfo" class="hint"></p>
+  <div class="acts"><button class="go" id="fgMake">Add it to My prints</button></div>
+  <p class="msg" id="fgMsg" role="status"></p>
 </div></div>
 
 <div id="spSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="spName"><div class="sheetIn">
@@ -304,6 +317,8 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:10px;
 
 <script>/*CLIPPER*/</script>
 <script>/*CORE*/</script>
+<script>/*EARCUT*/</script>
+<script>/*FIDGET*/</script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -703,6 +718,40 @@ if (LAN) {
       await loadLib();
     } catch (err) { say(err.message, true); }
     finally { row.querySelectorAll('button').forEach(x => x.disabled = false); }
+  };
+  /* fidget clicker maker: base and keycaps built here, sent as one zip so they land in one My prints item */
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(files) {   /* stored (uncompressed) zip */
+    const parts = [], dir = []; let off = 0;
+    for (const [name, buf] of files) {
+      const data = new Uint8Array(buf), nm = new TextEncoder().encode(name), crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+      const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      parts.push(h.buffer, nm, data); dir.push(c.buffer, nm); off += 30 + nm.length + data.length;
+    }
+    const size = dir.reduce((s, d) => s + (d.byteLength || d.length), 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...dir, e.buffer]);
+  }
+  const fgVals = () => ({ rows: Math.max(1, Math.min(6, +$('fgRows').value || 1)), cols: Math.max(1, Math.min(8, +$('fgCols').value || 1)), fit: $('fgFit').value, loop: $('fgLoop').checked });
+  const fgInfo = () => { const v = fgVals(), n = v.rows * v.cols, b = FIDGET.base(v);
+    $('fgInfo').textContent = `Uses ${n} switch${n > 1 ? 'es' : ''} and ${n} keycap${n > 1 ? 's' : ''}. The base is ${b.size[0].toFixed(0)} × ${b.size[1].toFixed(0)} × ${b.size[2].toFixed(1)} mm.`; };
+  ['fgRows', 'fgCols', 'fgFit', 'fgLoop'].forEach(id => $(id).addEventListener('input', fgInfo));
+  $('fgOpen').onclick = () => { $('fgMsg').textContent = ''; fgInfo(); $('fgSheet').hidden = false; };
+  $('fgClose').onclick = () => { $('fgSheet').hidden = true; };
+  $('fgSheet').onclick = e => { if (e.target === $('fgSheet')) $('fgSheet').hidden = true; };
+  $('fgMake').onclick = async () => {
+    const v = fgVals(), n = v.rows * v.cols, say = (t, bad) => { $('fgMsg').className = 'msg' + (bad ? ' err' : ''); $('fgMsg').textContent = t; };
+    $('fgMake').disabled = true; say('Building…');
+    try {
+      const tag = `${v.rows}x${v.cols}`;
+      const z = zip([[`Base_${tag}.stl`, PS.toSTL(FIDGET.base(v).tris)], [`Keycaps_x${n}.stl`, PS.toSTL(FIDGET.keycaps(n, { fit: v.fit }).tris)]]);
+      const j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(`Fidget_clicker_${tag}.zip`), 'X-Title': enc(`Fidget clicker ${v.rows} × ${v.cols}`) }, body: z });
+      if (!j.ok) { say(j.message, true); return; }
+      say('Added to My prints: the base and the keycaps.'); setTimeout(() => { $('fgSheet').hidden = true; loadLib(); }, 800);
+    } catch (err) { say('Could not build it: ' + err.message, true); }
+    finally { $('fgMake').disabled = false; }
   };
   /* leg spacer maker: builds the cup here and adds it to My prints */
   $('spOpen').onclick = () => { $('spMsg').textContent = ''; $('spSheet').hidden = false; };

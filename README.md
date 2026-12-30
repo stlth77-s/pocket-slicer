@@ -93,6 +93,10 @@ download `/ca.mobileconfig` on another device and AirDrop it to the iPhone or iP
   **Needs slicing** or **Ready to print**. **Slice it** slices for the Centauri Carbon with the Slicer tab's
   current settings and saves the G-code next to the model in `gcode/`. **Print it!** sends that G-code.
 - **Make a leg spacer** (in My prints) builds the slip-on furniture-leg cup from a tube size and gap and adds it as a new item.
+- **Make a fidget clicker** builds a base for MX-style keyboard switches (14 mm holes in a 1.5 mm plate, pockets
+  underneath for the switch body and pins) and a keycap for each switch, for any number of rows and columns,
+  with an optional keyring tab. Both parts print without supports as they come: base flat side down, keycaps
+  top down. Switch fit (snug, normal, loose) changes the hole and stem socket size.
 - To remove something, delete its folder from `library/` over SMB.
 
 ## Settings (gear icon)
