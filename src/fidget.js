@@ -127,6 +127,23 @@ const FIDGET = (() => {
     for (let i = 0; i < n; i++) keycap(m, (i % cols) * gap, Math.floor(i / cols) * gap, opts);
     return { tris: new Float32Array(m.t), count: n };
   }
+  /* Everything on one plate: the base, with its keycaps in rows in front of it. Returns null if it won't fit the bed. */
+  function plate(opts = {}, bed = [256, 256]) {
+    const b = base(opts), n = b.count, gap = 22, m = new Mesh();
+    const baseW = b.size[0], baseD = b.size[1];
+    /* keycap rows no wider than the base if they fit the bed that way, wider only when they have to be */
+    let cols = Math.max(1, Math.min(n, Math.floor((baseW + 4) / gap)));
+    const fits = c => { const r = Math.ceil(n / c); return Math.max(baseW, (c - 1) * gap + 18) <= bed[0] - 2 && baseD + 6 + (r - 1) * gap + 18 <= bed[1] - 2; };
+    while (!fits(cols) && cols < n) cols++;
+    const rows = Math.ceil(n / cols), capsW = (cols - 1) * gap + 18, capsD = (rows - 1) * gap + 18;
+    const x0 = -(cols - 1) * gap / 2, y0 = -baseD / 2 - 6 - 9;
+    for (let i = 0; i < n; i++) keycap(m, x0 + (i % cols) * gap, y0 - Math.floor(i / cols) * gap, { fit: opts.fit });
+    const W = Math.max(baseW, capsW), D = baseD + 6 + capsD;
+    if (W > bed[0] - 2 || D > bed[1] - 2) return null;
+    const caps = new Float32Array(m.t), all = new Float32Array(b.tris.length + caps.length);
+    all.set(b.tris); all.set(caps, b.tris.length);
+    return { tris: all, size: [W, D, b.size[2]], count: n };
+  }
   /* check a mesh is closed: every edge used exactly twice, once each way */
   function closed(t) {
     const e = new Map(), k = (a, b) => a.map(v => v.toFixed(4)).join(',') + '|' + b.map(v => v.toFixed(4)).join(',');
@@ -138,6 +155,6 @@ const FIDGET = (() => {
     for (const [key, n] of e) { const [a, b] = key.split('|'); if (n !== 1 || e.get(b + '|' + a) !== 1) bad++; }
     return bad;
   }
-  return { base, keycaps, closed, PITCH };
+  return { base, keycaps, plate, closed, PITCH };
 })();
 if (typeof module !== 'undefined') module.exports = FIDGET;

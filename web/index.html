@@ -148,6 +148,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
   <div class="f"><label for="fgCols">Columns</label><input id="fgCols" data-k type="number" min="1" max="8" value="4" inputmode="numeric"></div>
   <div class="f"><label for="fgFit">Switch fit<small>Try Normal first. Pick Loose if switches won't go in, Snug if they fall out.</small></label><select id="fgFit" data-k><option value="snug">Snug</option><option value="normal" selected>Normal</option><option value="loose">Loose</option></select></div>
   <label class="tog" style="padding:10px 0"><input type="checkbox" id="fgLoop" data-k checked>Keyring tab</label>
+  <label class="tog" style="padding:0 0 10px"><input type="checkbox" id="fgOne" data-k checked>Print together on one plate (base and keycaps in one print)</label>
   <p id="fgInfo" class="hint"></p>
   <div class="acts"><button class="go" id="fgMake">Add it to My prints</button></div>
   <p class="msg" id="fgMsg" role="status"></p>
@@ -8527,6 +8528,23 @@ const FIDGET = (() => {
     for (let i = 0; i < n; i++) keycap(m, (i % cols) * gap, Math.floor(i / cols) * gap, opts);
     return { tris: new Float32Array(m.t), count: n };
   }
+  /* Everything on one plate: the base, with its keycaps in rows in front of it. Returns null if it won't fit the bed. */
+  function plate(opts = {}, bed = [256, 256]) {
+    const b = base(opts), n = b.count, gap = 22, m = new Mesh();
+    const baseW = b.size[0], baseD = b.size[1];
+    /* keycap rows no wider than the base if they fit the bed that way, wider only when they have to be */
+    let cols = Math.max(1, Math.min(n, Math.floor((baseW + 4) / gap)));
+    const fits = c => { const r = Math.ceil(n / c); return Math.max(baseW, (c - 1) * gap + 18) <= bed[0] - 2 && baseD + 6 + (r - 1) * gap + 18 <= bed[1] - 2; };
+    while (!fits(cols) && cols < n) cols++;
+    const rows = Math.ceil(n / cols), capsW = (cols - 1) * gap + 18, capsD = (rows - 1) * gap + 18;
+    const x0 = -(cols - 1) * gap / 2, y0 = -baseD / 2 - 6 - 9;
+    for (let i = 0; i < n; i++) keycap(m, x0 + (i % cols) * gap, y0 - Math.floor(i / cols) * gap, { fit: opts.fit });
+    const W = Math.max(baseW, capsW), D = baseD + 6 + capsD;
+    if (W > bed[0] - 2 || D > bed[1] - 2) return null;
+    const caps = new Float32Array(m.t), all = new Float32Array(b.tris.length + caps.length);
+    all.set(b.tris); all.set(caps, b.tris.length);
+    return { tris: all, size: [W, D, b.size[2]], count: n };
+  }
   /* check a mesh is closed: every edge used exactly twice, once each way */
   function closed(t) {
     const e = new Map(), k = (a, b) => a.map(v => v.toFixed(4)).join(',') + '|' + b.map(v => v.toFixed(4)).join(',');
@@ -8538,7 +8556,7 @@ const FIDGET = (() => {
     for (const [key, n] of e) { const [a, b] = key.split('|'); if (n !== 1 || e.get(b + '|' + a) !== 1) bad++; }
     return bad;
   }
-  return { base, keycaps, closed, PITCH };
+  return { base, keycaps, plate, closed, PITCH };
 })();
 if (typeof module !== 'undefined') module.exports = FIDGET;
 </script>
@@ -8958,9 +8976,12 @@ if (LAN) {
     return new Blob([...parts, ...dir, e.buffer]);
   }
   const fgVals = () => ({ rows: Math.max(1, Math.min(6, +$('fgRows').value || 1)), cols: Math.max(1, Math.min(8, +$('fgCols').value || 1)), fit: $('fgFit').value, loop: $('fgLoop').checked });
+  const fgBed = () => PS.PRINTERS.cc.bed;          /* the kids' printer */
   const fgInfo = () => { const v = fgVals(), n = v.rows * v.cols, b = FIDGET.base(v);
-    $('fgInfo').textContent = `Uses ${n} switch${n > 1 ? 'es' : ''} and ${n} keycap${n > 1 ? 's' : ''}. The base is ${b.size[0].toFixed(0)} × ${b.size[1].toFixed(0)} × ${b.size[2].toFixed(1)} mm.`; };
-  ['fgRows', 'fgCols', 'fgFit', 'fgLoop'].forEach(id => $(id).addEventListener('input', fgInfo));
+    let t = `Uses ${n} switch${n > 1 ? 'es' : ''} and ${n} keycap${n > 1 ? 's' : ''}. The base is ${b.size[0].toFixed(0)} × ${b.size[1].toFixed(0)} × ${b.size[2].toFixed(1)} mm.`;
+    if ($('fgOne').checked) { const pl = FIDGET.plate(v, fgBed()); t += pl ? ` Everything together takes ${pl.size[0].toFixed(0)} × ${pl.size[1].toFixed(0)} mm of the bed.` : ' That is too much for one plate on the Centauri Carbon, so the base and keycaps will be two separate prints.'; }
+    $('fgInfo').textContent = t; };
+  ['fgRows', 'fgCols', 'fgFit', 'fgLoop', 'fgOne'].forEach(id => $(id).addEventListener('input', fgInfo));
   $('fgOpen').onclick = () => { $('fgMsg').textContent = ''; fgInfo(); $('fgSheet').hidden = false; };
   $('fgClose').onclick = () => { $('fgSheet').hidden = true; };
   $('fgSheet').onclick = e => { if (e.target === $('fgSheet')) $('fgSheet').hidden = true; };
@@ -8968,11 +8989,18 @@ if (LAN) {
     const v = fgVals(), n = v.rows * v.cols, say = (t, bad) => { $('fgMsg').className = 'msg' + (bad ? ' err' : ''); $('fgMsg').textContent = t; };
     $('fgMake').disabled = true; say('Building…');
     try {
-      const tag = `${v.rows}x${v.cols}`;
-      const z = zip([[`Base_${tag}.stl`, PS.toSTL(FIDGET.base(v).tris)], [`Keycaps_x${n}.stl`, PS.toSTL(FIDGET.keycaps(n, { fit: v.fit }).tris)]]);
-      const j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(`Fidget_clicker_${tag}.zip`), 'X-Title': enc(`Fidget clicker ${v.rows} × ${v.cols}`) }, body: z });
+      const tag = `${v.rows}x${v.cols}`, title = `Fidget clicker ${v.rows} × ${v.cols}`;
+      const pl = $('fgOne').checked ? FIDGET.plate(v, fgBed()) : null;
+      let j;
+      if (pl) {
+        j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(`Fidget_clicker_${tag}_one_plate.stl`), 'X-Title': enc(title) }, body: new Blob([PS.toSTL(pl.tris)]) });
+      } else {
+        const z = zip([[`Base_${tag}.stl`, PS.toSTL(FIDGET.base(v).tris)], [`Keycaps_x${n}.stl`, PS.toSTL(FIDGET.keycaps(n, { fit: v.fit }).tris)]]);
+        j = await getJ('/api/library/add', { method: 'POST', headers: { 'X-Name': enc(`Fidget_clicker_${tag}.zip`), 'X-Title': enc(title) }, body: z });
+      }
       if (!j.ok) { say(j.message, true); return; }
-      say('Added to My prints: the base and the keycaps.'); setTimeout(() => { $('fgSheet').hidden = true; loadLib(); }, 800);
+      say(pl ? 'Added to My prints: base and keycaps on one plate.' : $('fgOne').checked ? 'Too big for one plate, so it was added as two prints: the base and the keycaps.' : 'Added to My prints: the base and the keycaps.');
+      setTimeout(() => { $('fgSheet').hidden = true; loadLib(); }, 900);
     } catch (err) { say('Could not build it: ' + err.message, true); }
     finally { $('fgMake').disabled = false; }
   };
