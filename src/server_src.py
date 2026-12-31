@@ -807,6 +807,25 @@ def lib_add(filename, data, printables_id="", title="", image=""):
     return {"ok": True, "id": mid, "files": added, "name": meta["name"]}
 
 
+def lib_add_file(mid, filename, data):
+    """Add one STL (a plate made from the item's parts) to an existing print in the library."""
+    if not filename.lower().endswith(".stl") or len(data) < 84:
+        raise PrinterError("That is not an STL file.")
+    with lib_lock:
+        meta = read_meta(mid)
+        if not meta:
+            raise PrinterError("That print is not in the library any more.")
+        d, base, n, k = mdir(mid), safe_name(filename), safe_name(filename), 2
+        while os.path.exists(os.path.join(d, n)):
+            n = f"{os.path.splitext(base)[0]}_{k}.stl"; k += 1
+        with open(os.path.join(d, n), "wb") as f:
+            f.write(data)
+        meta["files"][n] = {"size": len(data)}
+        write_meta(mid, meta)
+    log(f"library: added plate {n} to {meta['name']}")
+    return {"ok": True, "id": mid, "file": n}
+
+
 backfilled = set()
 
 
@@ -1758,6 +1777,8 @@ class Handler(BaseHTTPRequestHandler):
             what = self.path.split("?")[0][len("/api/library/"):]
             if what == "add":
                 return self._json(lib_add(h("X-Name"), self._body(), h("X-Printables"), h("X-Title"), h("X-Image")))
+            if what == "addfile":
+                return self._json(lib_add_file(h("X-Id"), h("X-Name"), self._body()))
             if what == "thumb":
                 mid = h("X-Id")
                 img = self._body(4 * 1024 * 1024)

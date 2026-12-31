@@ -75,6 +75,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 .card .t{padding:10px 12px 12px;font-weight:600;line-height:1.25;font-size:15px}.card small{display:block;font-weight:400;opacity:.7;margin-top:4px}
 .lib{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .lc .body{padding:12px;display:grid;gap:10px}.lc h3{margin:0;font-size:19px;line-height:1.2}
+.plrow{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.plrow span{flex:1;overflow-wrap:anywhere;font-size:15px}.plrow input{width:84px;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;font:inherit;color:inherit}
 .frow{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}.fn{font-size:14px;overflow-wrap:anywhere}
 .badge{justify-self:start;border-radius:999px;padding:3px 12px;font-size:14px;font-weight:700}.badge.ready{background:var(--em);color:#fff}.badge.todo{background:var(--pk);color:var(--pki)}
 .acts{display:flex;flex-wrap:wrap;gap:8px}.acts .go{font-size:17px}
@@ -140,6 +141,17 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
   <p class="msg" id="mkMsg" role="status"></p>
 </div></div>
 
+<div id="plSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="plH"><div class="sheetIn">
+  <button class="x" id="plClose">Close</button>
+  <h2 id="plH">Put parts on one plate</h2>
+  <p class="hint" id="plFor"></p>
+  <p>Pick how many of each part to print. They get laid out on the Centauri Carbon's bed and saved as a new plate in this print, ready to slice.</p>
+  <div id="plParts"></div>
+  <canvas id="plCv" width="600" height="600" style="width:100%;max-width:360px;aspect-ratio:1;justify-self:center;border-radius:12px;background:var(--pk)" aria-label="Top view of the plate"></canvas>
+  <p id="plInfo" class="hint" role="status"></p>
+  <div class="acts"><button class="go" id="plMake">Save the plate</button></div>
+  <p class="msg" id="plMsg" role="status"></p>
+</div></div>
 <div id="fgSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="fgH"><div class="sheetIn">
   <button class="x" id="fgClose">Close</button>
   <h2 id="fgH">Make a fidget clicker</h2>
@@ -635,7 +647,7 @@ if (LAN) {
     if (!j.ok) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; return; }
     libItems = j.items; $('libEmpty').hidden = !!libItems.length;
     $('libGrid').innerHTML = libItems.map(m => `<article class="card lc" data-mid="${esc(m.id)}">${m.thumb ? `<img loading="lazy" src="/library/${enc(m.id)}/${enc(m.thumb)}" alt="">` : m.image ? `<img loading="lazy" src="${esc(m.image)}" alt="" referrerpolicy="no-referrer">` : m.drawn ? `<img loading="lazy" src="/library/${enc(m.id)}/thumb.png" alt="">` : '<span class="ph"></span>'}
-      <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}${ME.admin ? `<div class="acts"><button class="danger" data-del="${esc(m.id)}">Delete</button></div>` : ''}
+      <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}${m.files.length > 1 || ME.admin ? `<div class="acts">${m.files.length > 1 ? `<button data-plate="${esc(m.id)}">Put parts on one plate</button>` : ''}${ME.admin ? `<button class="danger" data-del="${esc(m.id)}">Delete</button>` : ''}</div>` : ''}
       ${m.files.map(f => { const s = f.sliced.cc; return `<div class="frow" data-mid="${esc(m.id)}" data-f="${esc(f.name)}">
         ${m.files.length > 1 ? `<span class="fn">${esc(f.name)}</span>` : ''}
         ${s ? `<span class="badge ready">Ready to print · ${esc(PS.fmtTime(s.time).replace(/ \d+s$/, ''))}</span>` : '<span class="badge todo">Needs slicing</span>'}
@@ -694,6 +706,8 @@ if (LAN) {
       if (!j.ok) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; return; }
       loadLib(); return;
     }
+    const pb = e.target.closest('button[data-plate]');
+    if (pb) { openPlate(libItems.find(x => x.id === pb.dataset.plate)); return; }
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const row = b.closest('.frow'), mid = row.dataset.mid, f = row.dataset.f, m = row.querySelector('.msg'), item = libItems.find(x => x.id === mid);
     const say = (t, bad) => { m.className = 'msg' + (bad ? ' err' : ''); m.textContent = t; };
@@ -739,6 +753,105 @@ if (LAN) {
     e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
     return new Blob([...parts, ...dir, e.buffer]);
   }
+  /* ---- put several parts on one plate ---- */
+  let plItem = null, plMeshes = [], plLayout = null;
+  const PLGAP = 6, PLEDGE = 5;
+  async function openPlate(item) {
+    if (!item) return;
+    plItem = item; plMeshes = []; plLayout = null;
+    $('plFor').textContent = item.name; $('plMsg').textContent = ''; $('plParts').innerHTML = ''; $('plInfo').textContent = 'Getting the parts…';
+    $('plMake').disabled = true; $('plSheet').hidden = false;
+    try {
+      for (const f of item.files) {
+        const r = await fetch(`/library/${enc(item.id)}/${enc(f.name)}`); if (!r.ok) throw new Error(f.name + ' is missing.');
+        const t = PS.normalize(PS.parseSTL(await r.arrayBuffer())), b = PS.bounds(t);
+        plMeshes.push({ name: f.name, t, w: b[3] - b[0], d: b[4] - b[1] });
+      }
+    } catch (err) { $('plInfo').textContent = 'Could not get the parts: ' + err.message; return; }
+    const isPlate = n => /^Parts_plate/i.test(n);   /* plates made earlier start at 0 so parts aren't doubled */
+    $('plParts').innerHTML = plMeshes.map((m, i) => `<label class="plrow"><span>${esc(m.name.replace(/\.stl$/i, ''))}<br><small class="hint">${m.w.toFixed(0)} × ${m.d.toFixed(0)} mm</small></span><input type="number" min="0" max="50" value="${isPlate(m.name) ? 0 : 1}" data-i="${i}" inputmode="numeric" aria-label="How many"></label>`).join('');
+    plPack();
+  }
+  /* shelf packing of footprints: tries parts laid long-side across and long-side front-to-back, keeps the one with fewer plates */
+  function plPack() {
+    const BD = PS.PRINTERS.cc.bed, W = BD[0] - 2 * PLEDGE, D = BD[1] - 2 * PLEDGE, list = [], tooBig = [];
+    $('plParts').querySelectorAll('input').forEach(inp => { const n = Math.max(0, Math.min(50, Math.floor(+inp.value || 0))), m = plMeshes[+inp.dataset.i];
+      for (let k = 0; k < n; k++) list.push(m); });
+    const run = across => {
+      const items = [];
+      for (const m of list) {
+        let rot = across ? m.d > m.w : m.w > m.d, w = rot ? m.d : m.w, d = rot ? m.w : m.d;
+        if (w > W || d > D) { rot = !rot; [w, d] = [d, w]; }
+        if (w > W || d > D) { if (!tooBig.includes(m.name)) tooBig.push(m.name); continue; }
+        items.push({ m, rot, w, d });
+      }
+      items.sort((a, b) => b.d - a.d || b.w - a.w);
+      const plates = [];
+      for (const it of items) {
+        let done = false;
+        for (const pl of plates) {
+          for (const sh of pl.shelves) if (sh.x + it.w <= W + 1e-6 && it.d <= sh.d + 1e-6) { pl.put.push({ ...it, x: sh.x, y: sh.y }); sh.x += it.w + PLGAP; done = true; break; }
+          if (done) break;
+          if (pl.y + it.d <= D + 1e-6) { pl.shelves.push({ y: pl.y, d: it.d, x: it.w + PLGAP }); pl.put.push({ ...it, x: 0, y: pl.y }); pl.y += it.d + PLGAP; done = true; break; }
+        }
+        if (!done) plates.push({ shelves: [{ y: 0, d: it.d, x: it.w + PLGAP }], put: [{ ...it, x: 0, y: 0 }], y: it.d + PLGAP });
+      }
+      return plates;
+    };
+    const a = run(true), b = run(false), score = ps => ps.length * 1e6 + (ps.length ? ps[ps.length - 1].y : 0);
+    plLayout = { plates: score(a) <= score(b) ? a : b, tooBig, W, D };
+    const n = plLayout.plates.length, parts = list.length - tooBig.reduce((s, nm) => s + list.filter(m => m.name === nm).length, 0);
+    let t = !list.length ? 'Pick at least one part.' : n === 1 ? `${parts} part${parts > 1 ? 's' : ''} fit on one plate.` : n > 1 ? `That is too much for one plate, so it makes ${n} plates.` : '';
+    if (tooBig.length) t += ` Too big for the bed, left out: ${tooBig.map(s => s.replace(/\.stl$/i, '')).join(', ')}.`;
+    $('plInfo').textContent = t; $('plMake').disabled = !n; $('plMake').textContent = n > 1 ? `Save ${n} plates` : 'Save the plate';
+    plDraw();
+  }
+  /* centre a packed plate on the bed and build its mesh */
+  function plMesh(pl) {
+    const BD = PS.PRINTERS.cc.bed, uw = Math.max(...pl.put.map(p => p.x + p.w)), ud = Math.max(...pl.put.map(p => p.y + p.d));
+    const ox = (BD[0] - uw) / 2, oy = (BD[1] - ud) / 2, out = new Float32Array(pl.put.reduce((s, p) => s + p.m.t.length, 0)); let o = 0;
+    for (const p of pl.put) {
+      const t = p.m.t, b = PS.bounds(t), cx = ox + p.x + p.w / 2, cy = oy + p.y + p.d / 2, mx = (b[0] + b[3]) / 2, my = (b[1] + b[4]) / 2;
+      for (let i = 0; i < t.length; i += 3) {
+        const x = t[i] - mx, y = t[i + 1] - my;
+        out[o++] = (p.rot ? -y : x) + cx; out[o++] = (p.rot ? x : y) + cy; out[o++] = t[i + 2];
+      }
+    }
+    return out;
+  }
+  function plDraw() {
+    const cv = $('plCv'), c = cv.getContext('2d'), BD = PS.PRINTERS.cc.bed, s = cv.width / BD[0];
+    c.clearRect(0, 0, cv.width, cv.height);
+    const pl = plLayout && plLayout.plates[0]; if (!pl) return;
+    const t = plMesh(pl), cols = ['#00a86b', '#e0457b', '#3b82f6', '#c9a227', '#8b5cf6', '#f97316'];
+    let o = 0;
+    pl.put.forEach((p, k) => {
+      c.fillStyle = cols[plMeshes.indexOf(p.m) % cols.length]; c.beginPath();
+      const end = o + p.m.t.length;
+      for (; o < end; o += 9) {   /* every triangle wound the same way so the nonzero fill adds them up instead of cancelling */
+        const ax = t[o] * s, ay = cv.height - t[o + 1] * s; let bx = t[o + 3] * s, by = cv.height - t[o + 4] * s, cx = t[o + 6] * s, cy = cv.height - t[o + 7] * s;
+        if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax) < 0) [bx, by, cx, cy] = [cx, cy, bx, by];
+        c.moveTo(ax, ay); c.lineTo(bx, by); c.lineTo(cx, cy); c.closePath(); }
+      c.fill();
+    });
+    if (plLayout.plates.length > 1) { c.fillStyle = css('--ink'); c.font = '28px system-ui'; c.fillText(`Plate 1 of ${plLayout.plates.length}`, 16, 40); }
+  }
+  $('plParts').addEventListener('input', plPack);
+  $('plClose').onclick = () => { $('plSheet').hidden = true; };
+  $('plSheet').onclick = e => { if (e.target === $('plSheet')) $('plSheet').hidden = true; };
+  $('plMake').onclick = async () => {
+    const say = (t, bad) => { $('plMsg').className = 'msg' + (bad ? ' err' : ''); $('plMsg').textContent = t; };
+    const ps = plLayout.plates, n = ps.length; $('plMake').disabled = true; say('Saving…');
+    try {
+      for (let k = 0; k < n; k++) {
+        const j = await getJ('/api/library/addfile', { method: 'POST', headers: { 'X-Id': plItem.id, 'X-Name': enc(n > 1 ? `Parts_plate_${k + 1}_of_${n}.stl` : 'Parts_plate.stl') }, body: new Blob([PS.toSTL(plMesh(ps[k]))]) });
+        if (!j.ok) { say(j.message, true); return; }
+      }
+      say(n > 1 ? `Saved ${n} plates. They're in this print, ready to slice.` : 'Saved. The plate is in this print, ready to slice.');
+      setTimeout(() => { $('plSheet').hidden = true; loadLib(); }, 900);
+    } catch (err) { say('Could not save it: ' + err.message, true); }
+    finally { $('plMake').disabled = false; }
+  };
   const fgVals = () => ({ rows: Math.max(1, Math.min(6, +$('fgRows').value || 1)), cols: Math.max(1, Math.min(8, +$('fgCols').value || 1)), fit: $('fgFit').value, loop: $('fgLoop').checked, smooth: $('fgFin').value === 'smooth' });
   const fgBed = () => PS.PRINTERS.cc.bed;          /* the kids' printer */
   const fgInfo = () => { const v = fgVals(), n = v.rows * v.cols, b = FIDGET.base(v);
