@@ -76,6 +76,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 .lib{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .lc .body{padding:12px;display:grid;gap:10px}.lc h3{margin:0;font-size:19px;line-height:1.2}
 .plrow{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.plrow span{flex:1;overflow-wrap:anywhere;font-size:15px}.plrow input{width:84px;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;font:inherit;color:inherit}
+.easyTog{padding:4px 0}.easyTog small{display:block}
 .frow{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}.fn{font-size:14px;overflow-wrap:anywhere}
 .badge{justify-self:start;border-radius:999px;padding:3px 12px;font-size:14px;font-weight:700}.badge.ready{background:var(--em);color:#fff}.badge.todo{background:var(--pk);color:var(--pki)}
 .acts{display:flex;flex-wrap:wrap;gap:8px}.acts .go{font-size:17px}
@@ -95,6 +96,7 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 <section id="vFind" class="kid" hidden aria-label="Find something to print"><div class="wrap">
   <form id="sForm" class="sbar" role="search"><input id="q" type="search" placeholder="Search for something to print" enterkeyhint="search" aria-label="Search Printables" autocomplete="off"><button class="go">Search</button></form>
   <div class="chips" id="chips"></div>
+  <label class="tog easyTog"><input type="checkbox" class="easyBox"><span>Easy prints only <small class="hint">PLA, one part</small></span></label>
   <p class="msg" id="fMsg" role="status"></p>
   <div class="grid" id="results"></div>
   <button id="more" hidden>Show more</button>
@@ -103,10 +105,12 @@ header .gear{border:0;color:#fff;padding:0 8px;min-height:44px;display:grid;plac
 
 <section id="vLib" class="kid" hidden aria-label="My prints"><div class="wrap">
   <div class="libhead"><h2>My prints</h2><div class="acts"><button class="go" id="mkOpen">Make from photos</button><button id="fgOpen">Make a fidget clicker</button><button id="spOpen">Make a leg spacer</button><label class="btn">Add a file<input type="file" id="libAdd" class="vh"></label></div></div>
+  <label class="tog easyTog"><input type="checkbox" class="easyBox"><span>Easy prints only <small class="hint">PLA, one part</small></span></label>
   <p class="msg" id="lMsg" role="status"></p>
   <div class="qbox" id="mkBox" hidden></div>
   <div class="qbox" id="qBox" hidden></div>
   <div class="grid lib" id="libGrid"></div>
+  <p id="libHidden" class="hint" hidden></p>
   <p id="libEmpty" hidden>Nothing here yet. Tap <b>Find</b>, pick something fun, and add it.</p>
 </div></section>
 
@@ -581,6 +585,30 @@ const postJ = (u, body) => getJ(u, { method: 'POST', headers: { 'Content-Type': 
 let loadLib = async () => {}, loadQueue = async () => {};
 const canFind = () => { const u = ME.users.find(x => x.id === ME.user); return !u || u.find !== false; };
 const canPrint = () => { const u = ME.users.find(x => x.id === ME.user); return !u || u.print !== false; };
+/* Easy mode: only prints made in PLA that are one part. A grown-up sets it per person: off, on (they can
+   switch it off) or always on. */
+const easyMode = () => {
+  const u = ME.users.find(x => x.id === ME.user), e = (u && u.easy) || 'off';
+  if (e === 'always') return 'always';
+  let v = null; try { v = localStorage.getItem('pocketSlicer.easy.' + (ME.user || '-')); } catch (x) {}
+  return v === 'on' || v === 'off' ? v : e;
+};
+const easyOn = () => easyMode() !== 'off';
+let easyWas = null, search = () => {};
+function syncEasy() {
+  const m = easyMode();
+  document.querySelectorAll('.easyBox').forEach(b => {
+    b.checked = m !== 'off'; b.disabled = m === 'always';
+    b.nextElementSibling.querySelector('small').textContent = m === 'always' ? 'PLA, one part. Set by a grown-up.' : 'PLA, one part';
+  });
+  if (easyWas !== null && easyWas !== easyOn()) { loadLib(); if ($('q').value.trim() || $('results').children.length) search(0); }
+  easyWas = easyOn();
+}
+document.addEventListener('change', e => {
+  if (!e.target.classList.contains('easyBox')) return;
+  try { localStorage.setItem('pocketSlicer.easy.' + (ME.user || '-'), e.target.checked ? 'on' : 'off'); } catch (x) {}
+  syncEasy();
+});
 let qTimer = 0;
 function show(v) {
   if (v === 'find' && !canFind()) v = 'lib';
@@ -600,17 +628,17 @@ if (LAN) {
     .map(c => `<button type="button" data-q="${c}">${c}</button>`).join('');
   $('chips').onclick = e => { const b = e.target.closest('button'); if (b) { $('q').value = b.dataset.q; search(0); } };
   let lastQ = '', nextOff = 0;
-  async function search(off) {
-    const q = $('q').value.trim(); if (!q) return;
+  search = async function (off) {
+    const q = $('q').value.trim() || lastQ; if (!q) return;
     if (!off) { $('results').innerHTML = ''; lastQ = q; }
     $('fMsg').className = 'msg'; $('fMsg').textContent = 'Looking…'; $('more').hidden = true;
-    const j = await getJ('/api/search?q=' + enc(lastQ) + '&offset=' + off);
+    const j = await getJ('/api/search?q=' + enc(lastQ) + '&offset=' + off + (easyOn() ? '&easy=1' : ''));
     if (!j.ok) { $('fMsg').className = 'msg err'; $('fMsg').textContent = j.message; return; }
     $('results').insertAdjacentHTML('beforeend', j.items.map(m => `<button class="card" data-id="${esc(m.id)}">${m.image ? `<img loading="lazy" src="${esc(m.image)}" alt="">` : '<span class="ph"></span>'}<span class="t">${esc(m.name)}<small>by ${esc(m.author)} · ${esc(m.likes)} likes</small></span></button>`).join(''));
     const n = $('results').children.length;
-    $('fMsg').textContent = n ? '' : 'Nothing found. Try another word.';
-    nextOff = j.next; $('more').hidden = !(j.items.length && j.next < j.total);
-  }
+    $('fMsg').textContent = n ? '' : easyOn() ? 'No easy prints found for that. Try another word.' : 'Nothing found. Try another word.';
+    nextOff = j.next; $('more').hidden = !(j.next < j.total);
+  };
   $('sForm').onsubmit = e => { e.preventDefault(); $('q').blur(); search(0); };
   $('more').onclick = () => search(nextOff);
   let sheetModel = null;
@@ -645,9 +673,21 @@ if (LAN) {
   loadLib = async function () {
     const j = await getJ('/api/library');
     if (!j.ok) { $('lMsg').className = 'msg err'; $('lMsg').textContent = j.message; return; }
-    libItems = j.items; $('libEmpty').hidden = !!libItems.length;
+    let hid = 0;
+    libItems = j.items.map(m => {
+      if (!easyOn()) return m;
+      if ((m.materials || []).some(x => !/pla/i.test(x))) { hid++; return null; }
+      const plates = m.files.filter(f => /^Parts_plate/i.test(f.name)), parts = m.files.filter(f => !/^Parts_plate/i.test(f.name));
+      const one = new Set(parts.map(f => f.name.replace(/_\d+(?=\.stl$)/i, '').toLowerCase())).size === 1;
+      if (plates.length === 1) return Object.assign({}, m, { files: plates, easyPlate: true });   /* parts already put on one plate */
+      if (!plates.length && one) return Object.assign({}, m, { files: parts.slice(0, 1) });
+      hid++; return null;
+    }).filter(Boolean);
+    $('libEmpty').hidden = !!libItems.length || !!hid;
+    $('libHidden').hidden = !hid;
+    $('libHidden').textContent = hid ? `Easy mode is hiding ${hid} print${hid > 1 ? 's' : ''} that ${hid > 1 ? 'need' : 'needs'} more than one part or another filament.` + (ME.admin || easyMode() !== 'always' ? ' Turn off Easy prints only to see them.' : '') : '';
     $('libGrid').innerHTML = libItems.map(m => `<article class="card lc" data-mid="${esc(m.id)}">${m.thumb ? `<img loading="lazy" src="/library/${enc(m.id)}/${enc(m.thumb)}" alt="">` : m.image ? `<img loading="lazy" src="${esc(m.image)}" alt="" referrerpolicy="no-referrer">` : m.drawn ? `<img loading="lazy" src="/library/${enc(m.id)}/thumb.png" alt="">` : '<span class="ph"></span>'}
-      <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}${m.files.length > 1 || ME.admin ? `<div class="acts">${m.files.length > 1 ? `<button data-plate="${esc(m.id)}">Put parts on one plate</button>` : ''}${ME.admin ? `<button class="danger" data-del="${esc(m.id)}">Delete</button>` : ''}</div>` : ''}
+      <div class="body"><h3>${esc(m.name)}</h3>${m.author ? `<span class="hint">by ${esc(m.author)}</span>` : ''}${m.files.length > 1 || ME.admin ? `<div class="acts">${m.files.length > 1 && !easyOn() ? `<button data-plate="${esc(m.id)}">Put parts on one plate</button>` : ''}${ME.admin ? `<button class="danger" data-del="${esc(m.id)}">Delete</button>` : ''}</div>` : ''}
       ${m.files.map(f => { const s = f.sliced.cc; return `<div class="frow" data-mid="${esc(m.id)}" data-f="${esc(f.name)}">
         ${m.files.length > 1 ? `<span class="fn">${esc(f.name)}</span>` : ''}
         ${s ? `<span class="badge ready">Ready to print · ${esc(PS.fmtTime(s.time).replace(/ \d+s$/, ''))}</span>` : '<span class="badge todo">Needs slicing</span>'}
@@ -908,6 +948,7 @@ if (LAN) {
     $('whoBtn').hidden = !ME.users.length; $('gear').hidden = false;
     $('whoBtn').textContent = u ? u.name : "Who's printing?";
     document.querySelector('#tabs button[data-v=find]').hidden = !canFind();
+    syncEasy();
     if (ME.users.length && !u) openWho();
     if (!$('vLib').hidden) loadLib();
     return j;
@@ -964,6 +1005,7 @@ if (LAN) {
       <div class="two"><label class="tog"><input type="checkbox" data-k="find" ${u.find !== false ? 'checked' : ''}>Can search Printables</label>
         <label class="tog"><input type="checkbox" data-k="print" ${u.print !== false ? 'checked' : ''}>Can print</label>
         <label class="tog"><input type="checkbox" data-k="admin" ${u.admin ? 'checked' : ''} ${u.id === me ? 'disabled' : ''}>Grown-up</label></div>
+      <div class="two"><select data-k="easy" aria-label="Easy mode">${[['off', 'Easy mode off'], ['on', 'Easy mode on (can switch off)'], ['always', 'Easy mode always on']].map(([v, t]) => `<option value="${v}" ${(u.easy || 'off') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       ${u.admin ? `<div class="two"><input type="password" inputmode="numeric" maxlength="8" data-k="newPin" placeholder="${u.id && !u.isNew ? 'New PIN (leave empty to keep)' : 'PIN (4 to 8 digits)'}" aria-label="PIN"></div>` : ''}
       ${u.id === me ? '<span class="hint">This is you.</span>' : '<div><button class="danger" data-rm>Remove</button></div>'}</div>`).join('');
   }
@@ -973,7 +1015,7 @@ if (LAN) {
     if (k === 'admin') drawPeople(ME.user);
   };
   $('people').onclick = e => { if (e.target.closest('[data-rm]')) { draft.splice(+e.target.closest('.prow').dataset.i, 1); drawPeople(ME.user); } };
-  $('addKid').onclick = () => { draft.push({ id: '', isNew: true, name: '', priority: 2, find: true, print: true, admin: false }); drawPeople(ME.user);
+  $('addKid').onclick = () => { draft.push({ id: '', isNew: true, name: '', priority: 2, find: true, print: true, admin: false, easy: 'on' }); drawPeople(ME.user);
     const ins = $('people').querySelectorAll('input[data-k=name]'); ins[ins.length - 1].focus(); };
   $('blkReset').onclick = () => { $('blocked').value = $('blocked').dataset.def; };
   $('setSave').onclick = async () => {

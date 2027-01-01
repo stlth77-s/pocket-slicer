@@ -602,24 +602,50 @@ def kid_ok(m):
             and not (FILTER["re"] and FILTER["re"].search((m.get("name") or "") + " " + (m.get("summary") or ""))))
 
 
-def search_printables(q, offset=0):
-    d = printables("""query S($query: String!, $limit: Int, $offset: Int) {
-      result: searchPrints2(query: $query, printType: print, limit: $limit, offset: $offset, ordering: best_match) {
-        totalCount items { id name slug likesCount downloadCount premium price nsfw user { publicUsername } image { filePath } } } }""",
-                   {"query": q[:80], "limit": 36, "offset": offset})
-    res = d.get("result") or {}
-    items = [{"id": str(m["id"]), "name": m.get("name") or "", "author": (m.get("user") or {}).get("publicUsername") or "",
-              "likes": m.get("likesCount") or 0, "downloads": m.get("downloadCount") or 0,
-              "image": MEDIA + m["image"]["filePath"] if (m.get("image") or {}).get("filePath") else "",
-              "url": f"https://www.printables.com/model/{m['id']}-{m.get('slug') or ''}"}
-             for m in res.get("items") or [] if kid_ok(m)]
-    return {"ok": True, "items": items, "total": res.get("totalCount") or 0, "next": offset + 36}
+# Easy mode: PLA and one part. Most makers don't fill in the material on Printables, so a model passes
+# when its listed materials are all PLA or none are listed, and nothing in its name says it needs another
+# filament or several colours. "One part" means one distinct model file (the .stl and .3mf of the same part count once).
+NOT_PLA = re.compile(r"\b(tpu|tpe|flex(ible)? filament|petg|pet-g|abs|asa|nylon|pa-?cf|polycarbonate|resin|msla|sla|"
+                     r"multi[- ]?(colou?r|material)|mmu|ams|cfs|[2-9][- ]?colou?rs?)\b", re.I)
+
+
+def part_names(files):
+    return {re.sub(r"\.(stl|3mf|obj|step|stp)$", "", (f.get("name") or "").strip(), flags=re.I).lower() for f in files or []} - {""}
+
+
+def easy_ok(m):
+    mats = [(x.get("name") or "") for x in m.get("materials") or []]
+    if any("pla" not in x.lower() for x in mats):
+        return False
+    if NOT_PLA.search(m.get("name") or ""):
+        return False
+    return len(part_names(m.get("stls"))) == 1
+
+
+def search_printables(q, offset=0, easy=False):
+    items, total, off = [], 0, offset
+    for _ in range(4 if easy else 1):        # easy mode throws most results away, so look a bit further
+        d = printables("""query S($query: String!, $limit: Int, $offset: Int) {
+          result: searchPrints2(query: $query, printType: print, limit: $limit, offset: $offset, ordering: best_match) {
+            totalCount items { id name slug likesCount downloadCount premium price nsfw user { publicUsername } image { filePath }
+              materials { name } stls { name } } } }""", {"query": q[:80], "limit": 36, "offset": off})
+        res = d.get("result") or {}
+        total, got = res.get("totalCount") or 0, res.get("items") or []
+        off += 36
+        items += [{"id": str(m["id"]), "name": m.get("name") or "", "author": (m.get("user") or {}).get("publicUsername") or "",
+                   "likes": m.get("likesCount") or 0, "downloads": m.get("downloadCount") or 0,
+                   "image": MEDIA + m["image"]["filePath"] if (m.get("image") or {}).get("filePath") else "",
+                   "url": f"https://www.printables.com/model/{m['id']}-{m.get('slug') or ''}"}
+                  for m in got if kid_ok(m) and (not easy or easy_ok(m))]
+        if len(items) >= 18 or len(got) < 36 or off >= total:
+            break
+    return {"ok": True, "items": items, "total": total, "next": off}
 
 
 def printables_model(mid):
     d = printables("""query M($id: ID!) { model: print(id: $id) {
         id name slug summary nsfw premium price user { publicUsername } license { name abbreviation }
-        image { filePath } images { filePath } stls { id name fileSize } } }""", {"id": mid})
+        image { filePath } images { filePath } stls { id name fileSize } materials { name } } }""", {"id": mid})
     m = d.get("model")
     if not m or not kid_ok(m):
         raise PrinterError("That model is not available here.")
@@ -628,6 +654,7 @@ def printables_model(mid):
             "license": ((m.get("license") or {}).get("name") or ""),
             "images": [MEDIA + i["filePath"] for i in ([m.get("image")] + (m.get("images") or [])[:5]) if i and i.get("filePath")],
             "files": [{"name": f.get("name"), "size": f.get("fileSize")} for f in m.get("stls") or []],
+            "materials": [x.get("name") or "" for x in m.get("materials") or []], "easy": easy_ok(m),
             "url": f"https://www.printables.com/model/{m['id']}-{m.get('slug') or ''}"}
 
 
@@ -743,10 +770,13 @@ def collect_models(name, data):
     if low.endswith(".zip"):
         out, total = [], 0
         z = zipfile.ZipFile(io.BytesIO(data))
+        stls = {os.path.splitext(os.path.basename(i.filename))[0].lower() for i in z.infolist() if i.filename.lower().endswith(".stl")}
         for info in z.infolist():
             n = info.filename
             if info.is_dir() or "__MACOSX" in n or not n.lower().endswith((".stl", ".3mf")):
                 continue
+            if n.lower().endswith(".3mf") and os.path.splitext(os.path.basename(n))[0].lower() in stls:
+                continue            # Printables zips often hold the same part as .stl and .3mf: keep one
             total += info.file_size
             if total > 400 * 1024 * 1024 or len(out) >= 40:
                 break
@@ -777,7 +807,7 @@ def lib_add(filename, data, printables_id="", title="", image=""):
         if mid.startswith("p") and not meta.get("url"):
             try:
                 info = printables_model(printables_id)
-                meta.update(name=info["name"], url=info["url"], author=info["author"], license=info["license"])
+                meta.update(name=info["name"], url=info["url"], author=info["author"], license=info["license"], materials=info["materials"])
                 if info["images"]:
                     meta["image"] = info["images"][0]; meta["photo_v"] = 2
             except Exception as e:
@@ -880,7 +910,7 @@ def lib_list():
             out.append({"id": mid, "name": meta.get("name"), "author": meta.get("author", ""), "url": meta.get("url", ""),
                         "thumb": meta.get("thumb") if meta.get("thumb") and os.path.exists(os.path.join(d, meta["thumb"])) else "",
                         "drawn": os.path.exists(os.path.join(d, "thumb.png")),
-                        "image": meta.get("image", ""),
+                        "image": meta.get("image", ""), "materials": meta.get("materials") or [],
                         "added": meta.get("added", 0), "files": files})
     out.sort(key=lambda m: -m["added"])
     return out
@@ -978,7 +1008,7 @@ def admin_of(token):
 
 
 def public_users():
-    return [{k: u.get(k) for k in ("id", "name", "admin", "priority", "find", "print", "color")} for u in SET["users"]]
+    return [{k: u.get(k) for k in ("id", "name", "admin", "priority", "find", "print", "color", "easy")} for u in SET["users"]]
 
 
 def printer_ip(pr):
@@ -1005,7 +1035,8 @@ def settings_update(admin, body):
                     continue
                 uid = u.get("id") if u.get("id") in old else "u" + uuid.uuid4().hex[:8]
                 nu = {"id": uid, "name": name, "admin": bool(u.get("admin")), "priority": min(3, max(1, int(u.get("priority") or 2))),
-                      "find": bool(u.get("find", True)), "print": bool(u.get("print", True)), "color": str(u.get("color") or "")[:9]}
+                      "find": bool(u.get("find", True)), "print": bool(u.get("print", True)), "color": str(u.get("color") or "")[:9],
+                      "easy": u.get("easy") if u.get("easy") in ("off", "on", "always") else "off"}
                 if uid in old and old[uid].get("pin"):
                     nu["pin"] = old[uid]["pin"]
                 pin = str(u.get("newPin") or "")
@@ -1654,7 +1685,8 @@ class Handler(BaseHTTPRequestHandler):
             if u and not u.get("find", True):
                 return self._json({"ok": False, "message": "Search is turned off for you. Ask a grown-up."})
             try:
-                self._json(search_printables((q.get("q") or [""])[0].strip(), int((q.get("offset") or ["0"])[0] or 0)))
+                easy = (q.get("easy") or ["0"])[0] == "1" or bool(u and u.get("easy") == "always")
+                self._json(search_printables((q.get("q") or [""])[0].strip(), int((q.get("offset") or ["0"])[0] or 0), easy))
             except (PrinterError, ValueError) as e:
                 self._json({"ok": False, "message": str(e)})
         elif self.path.startswith("/api/model?"):
